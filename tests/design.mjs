@@ -16,7 +16,7 @@ const shared = await read('skills/pmspec-apply/assets/shared.css');
 assert(initialization.includes('references/design-system.md'));
 for (const [scenario, fragments] of [
   ['有仓库', ['代码仓只读', '实际 commit', '有未提交修改时标明工作区快照', '源码提取，不声称视觉已验证']],
-  ['无仓库', ['用户明确没有仓库时', 'default-design.md', '不虚构 LOGO、业务组件或深色模式']],
+  ['无仓库', ['用户明确没有仓库时', 'default-design.md', '品牌标识、业务组件和深色模式按项目实际资料填写']],
   ['路径不可访问', ['路径不存在、不可读或代码不完整', '不可静默回退']],
   ['已有入口', ['有正式入口就沿用，不复制第二套', '文件存在不等于获批准']],
   ['多套样式', ['多套样式并存时列差异、来源和影响', '交用户选择']],

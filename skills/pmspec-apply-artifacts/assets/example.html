@@ -37,6 +37,8 @@
   .app-content ul { margin: 0; padding-inline-start: 22px; overflow-wrap: anywhere; }
   .app-content input { display: block; width: 100%; border: 1px solid #929d94; border-radius: 7px; padding: 6px 8px; }
   .app-content form { width: 100%; display: grid; gap: 12px; }
+  .list-block, .name-field { width: 100%; display: grid; justify-items: start; gap: 8px; }
+  .name-field label { width: 100%; }
   .app-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .primary { background: var(--product-accent); color: white; border-color: transparent; }
   .notice { padding: 5px 8px; background: #f4f4ef; border-radius: 6px; }
@@ -44,10 +46,7 @@
   #note { position: fixed; z-index: 20; width: min(336px, calc(100vw - 16px));
     overflow: auto; overflow-wrap: anywhere; border: 1px solid #d5ac71; border-radius: 8px;
     background: #fff3dc; padding: 12px 14px; font-size: .875rem; }
-  .note-heading { display: flex; justify-content: space-between; align-items: baseline;
-    flex-wrap: wrap; gap: 4px 12px; }
-  .note-heading strong { font-size: .9375rem; }
-  .note-scope { margin-inline-start: auto; color: #74501f; font-size: .8125rem; }
+  .note-title { font-size: .9375rem; }
   .note-rules { margin: 7px 0 0; padding-inline-start: 1.25em; }
   .note-rules li + li { margin-block-start: 4px; }
   #note.inline-note { position: static; width: auto; max-height: 140px; margin-block-start: 8px; }
@@ -75,10 +74,7 @@
   </section>
 </main>
 <div id="note" role="tooltip" hidden>
-  <div class="note-heading">
-    <strong class="note-title"></strong>
-    <span class="note-scope" hidden></span>
-  </div>
+  <strong class="note-title"></strong>
   <ul class="note-rules"></ul>
 </div>
 
@@ -89,11 +85,13 @@
   </div>
 </template>
 <template id="form-template">
-  <form>
-    <label data-note="name">名称 <input name="name" required maxlength="30" autocomplete="off"></label>
-    <p class="notice" role="alert" hidden>请输入有效名称。</p>
+  <form novalidate>
+    <div class="name-field" data-note="name">
+      <label>名称 <input name="name" required autocomplete="off"></label>
+      <p class="notice" role="alert" hidden></p>
+    </div>
     <div class="app-actions">
-      <button type="button" data-action="back">取消</button>
+      <button type="button" data-action="back" data-note="cancel">取消</button>
       <button class="primary" type="submit" data-note="save">保存</button>
     </div>
   </form>
@@ -120,48 +118,41 @@ const notes = {
   list: {
     title: '条目列表',
     ready: [
-      '新创建的条目放在列表最上方。',
-      '名称超过一行时换行展示。',
+      '按创建时间从新到旧排列。',
     ],
     empty: [
-      '请求成功且没有条目时，显示「还没有条目」。',
-      '保留「新建条目」入口，保存后返回有数据列表。',
+      '读取成功但没有条目时，显示「还没有条目」，仍可新建。',
     ],
     error: [
-      '首次加载失败且没有缓存时，显示失败提示和「重试」。',
-      '点击「重试」后切到加载状态，成功后恢复列表。',
+      '首次读取失败时，显示「列表加载失败」和「重试」。',
+      '点击「重试」后显示「正在加载…」。读取成功后显示条目列表。',
     ],
     loading: [
-      '首次加载或重试期间显示「正在加载…」。',
-      '等待加载结果时隐藏列表和「新建条目」入口。',
+      '首次读取或重试期间，只显示「正在加载…」，暂时无法新建条目。',
     ],
   },
   create: {
     title: '新建条目',
     ready: [
-      '列表有数据或为空时，点击「新建条目」均可进入表单。',
-      '取消时返回进入表单前的列表状态。',
+      '点击后打开新建表单，名称默认为空。',
     ],
   },
   name: {
     title: '名称',
     ready: [
-      '去掉首尾空格后必填，最多输入 30 个字符。',
-      '校验失败时保留原有输入，焦点回到名称字段。',
+      '保存时去掉首尾空格。名称最多 30 个字符，每个表情按一个字符计。',
+      '名称为空或超长时，提示原因，保留输入并回到名称输入框。',
     ],
   },
   save: {
     title: '保存条目',
-    scope: '本地模拟',
     ready: [
-      '校验名称通过后创建条目并返回列表。',
-      '列表显示「条目已创建」，新条目置于首项。',
-      '重置场景后恢复该场景的初始数据。',
+      '名称有效时，点击「保存」后返回列表，显示「条目已创建」，新条目排在第一位。',
     ],
   },
-  saved: {
-    title: '保存反馈',
-    ready: ['保存成功返回列表时，显示「条目已创建」。'],
+  cancel: {
+    title: '取消新建',
+    ready: ['放弃已填写的名称，返回原列表。'],
   },
 };
 
@@ -192,9 +183,17 @@ function button(text, action, noteKey) {
 function initial(scene) {
   return { ...scene, items: [...scene.items] };
 }
-function renderList(content, state) {
-  const list = element('div');
+function renderList(content, state, title) {
+  const list = element('section');
+  list.className = 'list-block';
   list.dataset.note = 'list';
+  list.append(title);
+  if (state.saved) {
+    const notice = element('p', '条目已创建');
+    notice.className = 'notice';
+    notice.role = 'status';
+    list.append(notice);
+  }
   if (state.status === 'ready') {
     const rows = element('ul');
     rows.append(...state.items.map(name => element('li', name)));
@@ -203,15 +202,8 @@ function renderList(content, state) {
     const message = { empty: '还没有条目', error: '列表加载失败', loading: '正在加载…' }[state.status];
     list.append(element('p', message));
   }
-  if (state.saved) {
-    const notice = element('p', '条目已创建');
-    notice.className = 'notice';
-    notice.role = 'status';
-    notice.dataset.note = 'saved';
-    content.append(notice);
-  }
+  if (state.status === 'error') list.append(button('重试', 'retry'));
   content.append(list);
-  if (state.status === 'error') content.append(button('重试', 'retry', 'list'));
   if (['ready', 'empty'].includes(state.status)) {
     const create = button('新建条目', 'create', 'create');
     create.className = 'primary';
@@ -223,12 +215,11 @@ function renderDevice(state, snapshot = false) {
   device.dataset.status = state.status;
   const content = device.querySelector('.app-content');
   const title = element('h3', titles[state.page]);
-  title.tabIndex = -1;
-  content.append(title);
-  if (state.page === 'list') renderList(content, state);
-  else content.append(document.querySelector('#form-template').content.cloneNode(true));
+  device.tabIndex = -1;
+  if (state.page === 'list') renderList(content, state, title);
+  else content.append(title, document.querySelector('#form-template').content.cloneNode(true));
   for (const target of device.querySelectorAll('[data-note]')) {
-    if (target.tabIndex < 0 && !target.querySelector('input')) target.tabIndex = 0;
+    if (target.tabIndex < 0 && !target.querySelector('input, button')) target.tabIndex = 0;
   }
   if (snapshot) {
     const input = device.querySelector('input');
@@ -274,7 +265,7 @@ function renderLive() {
   closeNote();
   live.replaceChildren(renderDevice(model));
   finishLoading.hidden = model.status !== 'loading';
-  live.querySelector('h3').focus();
+  live.querySelector('.device').focus();
 }
 function openScene(id) {
   clearTimeout(retryTimer);
@@ -321,8 +312,11 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   if (!live.contains(event.target)) return;
   const name = event.target.elements.name.value.trim();
-  if (!name) {
-    event.target.querySelector('[role="alert"]').hidden = false;
+  const characterCount = [...new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(name)].length;
+  if (!name || characterCount > 30) {
+    const warning = event.target.querySelector('[role="alert"]');
+    warning.textContent = name ? '名称最多可填写 30 个字符。' : '请输入名称。';
+    warning.hidden = false;
     event.target.elements.name.focus();
     return;
   }
@@ -337,22 +331,29 @@ let anchor;
 let describedControl;
 let focusAnchor;
 let hideTimer;
+let keyboardInput = true;
 
 function noteTarget(target) {
   return target instanceof Element ? target.closest('.device [data-note]') : null;
 }
-function closeNote() {
-  clearTimeout(hideTimer);
-  if (anchor) {
-    anchor.classList.remove('annotated');
-  }
+function describeControl(control) {
+  if (describedControl === control) return;
   if (describedControl) {
     const ids = (describedControl.getAttribute('aria-describedby') || '').split(/\s+/)
       .filter(id => id && id !== bubble.id);
     if (ids.length) describedControl.setAttribute('aria-describedby', ids.join(' '));
     else describedControl.removeAttribute('aria-describedby');
   }
-  describedControl = null;
+  describedControl = control;
+  if (control) {
+    const description = control.getAttribute('aria-describedby');
+    control.setAttribute('aria-describedby', description ? description + ' ' + bubble.id : bubble.id);
+  }
+}
+function closeNote() {
+  clearTimeout(hideTimer);
+  anchor?.classList.remove('annotated');
+  describeControl(null);
   anchor = null;
   bubble.hidden = true;
   if (bubble.classList.contains('inline-note')) {
@@ -411,22 +412,21 @@ function positionNote() {
 function showNote(target) {
   if (!target) return;
   clearTimeout(hideTimer);
-  if (target === anchor) return;
+  const control = target.contains(document.activeElement) ? document.activeElement : target;
+  if (target === anchor) {
+    describeControl(control);
+    return;
+  }
   const rule = notes[target.dataset.note];
   const items = rule?.[target.closest('.device').dataset.status] ?? rule?.ready;
   if (!items?.length) return;
   closeNote();
   anchor = target;
   bubble.querySelector('.note-title').textContent = rule.title;
-  const scope = bubble.querySelector('.note-scope');
-  scope.textContent = rule.scope ?? '';
-  scope.hidden = !rule.scope;
   bubble.querySelector('.note-rules').replaceChildren(...items.map(item => element('li', item)));
   bubble.hidden = false;
   anchor.classList.add('annotated');
-  describedControl = anchor.querySelector('input') || anchor;
-  const description = describedControl.getAttribute('aria-describedby');
-  describedControl.setAttribute('aria-describedby', description ? description + ' ' + bubble.id : bubble.id);
+  describeControl(control);
   positionNote();
 }
 function delayClose() {
@@ -446,7 +446,7 @@ document.addEventListener('pointerout', event => {
 });
 document.addEventListener('focusin', event => {
   focusAnchor = noteTarget(event.target);
-  if (focusAnchor && event.target.matches(':focus-visible')) showNote(focusAnchor);
+  if (focusAnchor && keyboardInput && event.target.matches(':focus-visible')) showNote(focusAnchor);
   else focusAnchor = null;
 });
 document.addEventListener('focusout', () => {
@@ -454,10 +454,17 @@ document.addEventListener('focusout', () => {
   focusAnchor = null;
 });
 document.addEventListener('keydown', event => {
+  keyboardInput = true;
   if (event.key === 'Escape' && anchor) closeNote();
 });
+document.addEventListener('pointerdown', event => {
+  keyboardInput = false;
+  if (touchButton.getAttribute('aria-pressed') === 'true' && event.target.closest('.device')) event.preventDefault();
+});
 touchButton.addEventListener('click', () => {
-  touchButton.setAttribute('aria-pressed', String(touchButton.getAttribute('aria-pressed') !== 'true'));
+  const active = touchButton.getAttribute('aria-pressed') !== 'true';
+  touchButton.setAttribute('aria-pressed', String(active));
+  touchButton.textContent = active ? '退出点读' : '点读旁注';
   closeNote();
 });
 document.addEventListener('click', event => {

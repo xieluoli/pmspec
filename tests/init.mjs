@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,6 +65,32 @@ try {
     const repeated = run(workspace, host);
     assert.equal(repeated.status, 0, repeated.stderr);
     assert.equal(JSON.parse(repeated.stdout).newFiles, 0, '重复安装应幂等');
+    assert.deepEqual(JSON.parse(repeated.stdout).differences, { missing: [], conflicts: [], extra: [] });
+    if (host === 'codex') {
+      const entryFile = join(skillRoot, 'pmspec-init/SKILL.md');
+      const agentDirectory = dirname(agentFile);
+      await chmod(workspace, 0o555);
+      try {
+        assert.equal(run(workspace, host, '--check').status, 0, '只读工作区可核对已装版本');
+        assert.equal(run(workspace, host).status, 0, '已有完整内容无需写权限');
+        await rm(entryFile);
+        await rm(agentFile);
+        await chmod(agentDirectory, 0o555);
+        const readOnlyCheck = run(workspace, host, '--check');
+        assert.equal(readOnlyCheck.status, 0, readOnlyCheck.stderr);
+        assert.equal(JSON.parse(readOnlyCheck.stdout).newFiles, 2, '预检列出缺失，不要求落盘权限');
+        // Some environments run as root and can write despite the mode bits.
+        if (!(await access(agentDirectory, constants.W_OK).then(() => true, () => false))) {
+          assert.notEqual(run(workspace, host).status, 0, 'Agent 目录禁止写入，整批部署应提前停止');
+          await assert.rejects(access(entryFile), { code: 'ENOENT' });
+        }
+        await chmod(agentDirectory, 0o755);
+        assert.equal(run(workspace, host).status, 0, '可写目的目录允许补齐，即使工作区根目录只读');
+      } finally {
+        await chmod(agentDirectory, 0o755);
+        await chmod(workspace, 0o755);
+      }
+    }
     // 已安装 init 也应能使用其相邻技能作为完整来源。
     const installedRun = spawnSync(process.execPath, [join(skillRoot, 'pmspec-init/scripts/install.mjs'), '--host', host, '--workspace', workspace, '--check'], { encoding: 'utf8' });
     assert.equal(installedRun.status, 0, installedRun.stderr);
@@ -77,7 +104,18 @@ try {
   const partial = join(temporary, 'partial');
   await mkdir(join(partial, '.claude/skills/pmspec-review'), { recursive: true });
   await writeFile(join(partial, '.claude/skills/pmspec-review/SKILL.md'), 'custom skill');
-  assert.notEqual(run(partial, 'claude').status, 0);
+  const partialSkill = '.claude/skills/pmspec-review';
+  await writeFile(join(partial, partialSkill, 'agents'), 'file instead of directory');
+  await writeFile(join(partial, partialSkill, 'extra-a'), 'keep');
+  await writeFile(join(partial, partialSkill, 'extra-b'), 'keep');
+  for (const flags of [['--check'], []]) {
+    const result = run(partial, 'claude', ...flags);
+    assert.equal(result.status, 1);
+    const { differences } = JSON.parse(result.stdout);
+    assert(differences.missing.includes('.claude/skills/pmspec-init/SKILL.md'), '冲突不能隐藏其他缺失文件');
+    assert.deepEqual(differences.conflicts.map(item => item.path).sort(), [partialSkill + '/SKILL.md', partialSkill + '/agents']);
+    assert.deepEqual(differences.extra, [partialSkill + '/extra-a', partialSkill + '/extra-b']);
+  }
   assert.deepEqual(await readdir(join(partial, '.claude/skills')), ['pmspec-review'], '晚发现冲突也不得先装前序技能');
   const extra = join(temporary, 'extra');
   await mkdir(join(extra, '.agents/skills'), { recursive: true });
@@ -90,7 +128,11 @@ try {
   const outside = join(temporary, 'outside');
   await mkdir(outside);
   await symlink(outside, join(linked, '.claude'));
-  assert.notEqual(run(linked, 'claude').status, 0, '拒绝符号链接写入');
+  const blockedLink = run(linked, 'claude');
+  assert.notEqual(blockedLink.status, 0, '拒绝符号链接写入');
+  const linkedDiff = JSON.parse(blockedLink.stdout).differences;
+  assert.deepEqual(linkedDiff.conflicts.map(item => item.path), ['.claude'], '同一个阻塞父目录只报告一次');
+  assert.deepEqual(linkedDiff.missing, [], '不得遍历符号链接以推断目标是否缺失');
   assert.deepEqual(await readdir(outside), []);
   const sourceSnapshot = join(temporary, 'source');
   await cp(join(root, 'skills'), join(sourceSnapshot, 'skills'), { recursive: true });

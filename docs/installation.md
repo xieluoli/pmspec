@@ -18,7 +18,9 @@ node /path/to/source/skills/pmspec-init/scripts/install.mjs --host claude --work
 
 两种宿主均安装六个技能及对应审核定义。Claude Code 使用 `/pmspec-…`，Codex 使用 `$pmspec-…`。两种宿主的显式调用策略分别由 skill front matter 与 `agents/openai.yaml` 配置。参见 [Claude Code 技能](https://code.claude.com/docs/en/skills)及 [Codex 技能](https://learn.chatgpt.com/docs/build-skills)。
 
-预检只读。部署仅复制缺失文件；不同内容、额外文件或符号链接在写入前报告。部署文件可能显示为 Git 未跟踪文件，索引和历史保持原状。写入时发生并发冲突或磁盘错误，按实际结果报告部分部署。
+预检只需读取目标目录。结果一次列出缺失项、内容或类型冲突，以及技能目录内的额外文件。只有缺失项时可以继续安装；有冲突或额外文件时，先按路径核对。
+
+部署时仅补齐缺失项，并在写入前检查对应目录的写权限。部署文件可能显示为 Git 未跟踪文件，索引和历史保持原状。写入时发生并发冲突或磁盘错误，按实际结果报告部分部署。
 
 ## 验证当前宿主
 

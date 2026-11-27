@@ -33,6 +33,7 @@ pmspec/changes/<需求名>/
 `proposal.md` 说明为何做、做什么和影响谁。HTML 按用户入口 → 操作 → 结果组织画板，同页状态紧邻。每张图可进入对应场景，悬停组件可读展示边界、状态与恢复规则。全貌与连续体验共用母版，可离线打开。
 
 - [打开交互样板](skills/pmspec-apply-artifacts/assets/example.html)
+- [需求旁注写法与正反例](skills/pmspec-apply/references/annotations.md)
 - [从提案到第一份原型](docs/example-walkthrough.md)
 - [交付与历史规则](skills/pmspec-apply/references/delivery.md)
 - [验证记录](docs/verification.md) · [来源与维护](docs/sources.md)

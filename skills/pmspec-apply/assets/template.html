@@ -148,15 +148,24 @@ document.addEventListener('DOMContentLoaded', () => {
 <!-- @pmspec:runtime:end -->
 </head>
 <body>
-<header class="page-head"><p class="eyebrow">PMSPEC · TEMPLATE</p><h1>原型起步模板</h1><p class="muted">这是结构示例，不是已批准的产品需求。复制后按实际 proposal 替换内容。</p></header>
+<header class="page-head"><h1>项目列表</h1><p class="muted">起步示例。制作原型时按已批准的提案替换。</p></header>
 <div class="proto-layout">
-<nav class="toc-sidebar" aria-label="页面索引"><strong>页面索引</strong><a href="#screen-home">01 · 首页</a></nav>
+<nav class="toc-sidebar" aria-label="页面索引"><strong>页面索引</strong><a href="#screen-home">01 · 项目列表</a></nav>
 <main class="sections-col">
 <section class="proto-stack" id="screen-home" aria-labelledby="heading-home">
-<h2 class="section-label" id="heading-home">01 · 首页</h2>
+<h2 class="section-label" id="heading-home">01 · 项目列表</h2>
 <div class="proto-with-prd">
-<div class="app-window"><div class="app-bar"><strong>示例产品</strong><span>网页原型</span></div><div class="app-body"><div class="app-main"><h2>从一个明确的问题开始</h2><p class="muted">本模板展示原型与旁注的一一对应关系。</p><div class="card">在此按已批准需求搭建产品界面。</div></div></div></div>
-<aside class="prd-panel" aria-label="01 功能概览"><h3>功能概览</h3><ul><li><strong>示例内容</strong>：展示结构说明，仅用于说明原型画面与旁注的对应关系。</li></ul></aside>
+<div class="app-window">
+  <div class="app-bar"><strong>工作台</strong></div>
+  <div class="app-body"><div class="app-main">
+    <h2>我的项目</h2>
+    <div class="card empty"><h3>还没有项目</h3></div>
+  </div></div>
+</div>
+<aside class="prd-panel" aria-label="01 功能概览">
+  <h3>功能概览</h3>
+  <ul><li><strong>项目列表</strong><br>没有项目时，显示「还没有项目」。</li></ul>
+</aside>
 </div></section>
 </main></div>
 </body></html>

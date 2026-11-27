@@ -10,15 +10,15 @@
     │   ├── 标题与可选评审子 Tab
     │   └── .proto-with-prd
     │       ├── .app-window（一个外壳，内部切轻量状态）
-    │       └── .prd-panel（仅此画面的功能概览）
+    │       └── .prd-panel（有本次立项规则时展示）
     └── section.proto-stack #screen-create
         ├── 独立标题
         └── .proto-with-prd
             ├── .app-window（底层 + 默认可见的弹窗）
-            └── .prd-panel
+            └── .prd-panel（可选）
 ```
 
-索引属于评审工具，不是产品导航。所有新页面/弹窗/抽屉/流程步骤默认平铺可见，不用点击才能发现。轻量状态的子 Tab 放在外壳之外，标明“评审状态”，不伪装成产品 Tab。
+索引、状态切换、模拟结果和重置说明放在产品外壳之外的评审区。产品画面呈现用户实际看到的界面。按[需求旁注](annotations.md)编写「功能概览」。整幅画面只作路径上下文时，省略旁注面板。新页面、弹窗、抽屉和流程步骤默认平铺可见。轻量状态的切换控件标明“评审状态”。
 
 每个 section 的 ID 唯一且语义明确；可见编号与索引一致。跨文件链接用相对路径，不能只有本机绝对路径。结构尺寸随产品调整，不要求固定 macOS 或某个屏幕大小。
 
@@ -29,7 +29,7 @@
 | 类名 | 用途 |
 |---|---|
 | proto-layout / toc-sidebar / sections-col | 评审布局与共享索引 |
-| proto-stack / proto-with-prd / prd-panel | 单画面与一份旁注 |
+| proto-stack / proto-with-prd / prd-panel | 单画面与可选的旁注面板 |
 | review-tabs / review-tab | 评审轻量状态切换，非产品功能 |
 | app-window / app-bar / app-body | 网页/桌面默认外壳 |
 | app-sidebar / app-main | 产品导航与主区 |
@@ -59,6 +59,6 @@ embed-assets.mjs 从本技能相邻 assets/ 读取文件，分别以内嵌 style
 
 ## 脚本与数据
 
-按 section 限定查询和交互，ID 不跨屏重用。相同业务对象如果跨屏联动，保持一致；独立状态快照明确标为演示快照，不假装同步。状态数据单一来源，避免两套清单漂移，不强制“数据只能存 DOM”。输入内容用 textContent 等安全方式显示，不拼接用户输入到 innerHTML。
+按 section 限定查询和交互，ID 不跨屏重用。相同业务对象跨屏联动时保持一致。独立状态快照在评审区标记。状态数据使用同一来源；输入内容用 textContent 等安全方式显示。
 
 模板自带评审 Tab 与跳转；业务交互按已批准规则实现。不可用的演示入口须说明，不留无反馈的可点击按钮。评审属性、切换控件和演示脚本是原型工具，不能直接当生产代码交付。

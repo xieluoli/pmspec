@@ -74,6 +74,12 @@ for (const filename of ['prototype.js', '../scripts/embed-assets.mjs']) {
   assert.equal(result.status, 0, result.stderr);
 }
 const artifactsExample = join(root, 'skills/pmspec-apply-artifacts/assets/example.html');
+// 只检查套件样板的旁注文案。脚本、评审控件、画板说明各有自己的术语。
+function checkSampleNotes(copy, path) {
+  assert.match(copy, /[\u4e00-\u9fff]/u, `缺少中文旁注：${path}`);
+  assert.doesNotMatch(copy, /模拟|重置场景|独立平铺|评审子\s*Tab|前往独立展示/u, `旁注混入画板说明：${path}`);
+  assert.doesNotMatch(copy, /\b(?:if|switch)\s*\(|===|!==|\b[a-z]+(?:_[a-z0-9]+)+\b/u, `旁注混入代码：${path}`);
+}
 for (const path of [join(applyRoot, 'assets/example.html'), join(applyRoot, 'assets/template.html'), artifactsExample]) {
   const html = await readFile(path, 'utf8');
   assert(!/<(?:script|img|iframe)[^>]+src=["'](?!data:)/i.test(html), '不得有外部资源');
@@ -87,7 +93,27 @@ for (const path of [join(applyRoot, 'assets/example.html'), join(applyRoot, 'ass
     assert.equal(scripts.length, 1, 'Artifacts 样板应包含内嵌脚本');
     const syntax = spawnSync(process.execPath, ['--check'], { input: scripts[0][1], encoding: 'utf8' });
     assert.equal(syntax.status, 0, syntax.stderr);
+    assert.equal([...html.matchAll(/<[^>]*\brole=["']tooltip["'][^>]*>/g)].length, 1, '样板共用一个旁注框');
+    const rules = scripts[0][1].match(/const notes\s*=\s*\{([\s\S]*?)\n\};/);
+    assert.ok(rules, '缺少样板的组件旁注');
+    const copy = [...rules[1].matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)].map(match => match[1] ?? match[2]).join('\n');
+    checkSampleNotes(copy, path);
+    const emptyList = rules[1].match(/\bempty:\s*\[([^\]]*)\]/)?.[1] ?? '';
+    const failedList = rules[1].match(/\berror:\s*\[([^\]]*)\]/)?.[1] ?? '';
+    assert.match(emptyList, /还没有条目/u, '空列表规则须能对应空态');
+    assert.match(failedList, /重试/u, '加载失败的规则须覆盖恢复操作');
     continue;
+  }
+  const panels = [...html.matchAll(/<aside\b[^>]*\bclass=["']prd-panel["'][^>]*>([\s\S]*?)<\/aside>/g)];
+  assert.ok(panels.length, `缺少经典功能概览：${path}`);
+  const overview = panels.map(match => match[1].replace(/<[^>]*>/g, '')).join('\n');
+  checkSampleNotes(overview, path);
+  if (path === join(applyRoot, 'assets/example.html')) {
+    assert.match(overview, /项目名称/u, '使用界面中的业务字段名');
+    const items = panels.flatMap(match => [...match[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)]);
+    const failedSave = items.map(match => match[1].replace(/<[^>]*>/g, '')).find(item => item.includes('保存失败')) ?? '';
+    assert.match(failedSave, /保留/u, '保存失败的规则须交代输入是否保留');
+    assert.match(failedSave, /重试|重新提交|再次保存/u, '保存失败的规则须交代如何恢复');
   }
   for (const [name, asset, tag] of [['theme', 'theme.css', 'style'], ['shared', 'shared.css', 'style'], ['runtime', 'prototype.js', 'script']]) {
     const content = (await readFile(join(applyRoot, 'assets', asset), 'utf8')).trim();

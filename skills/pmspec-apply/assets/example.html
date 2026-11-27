@@ -146,62 +146,156 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 <!-- @pmspec:runtime:end -->
+<style>
+.project-list { display: grid; gap: 12px; }
+.item-row > div { min-width: 0; }
+.item-row .btn { flex-shrink: 0; }
+[data-project-name] { overflow-wrap: anywhere; }
+</style>
 </head>
 <body>
-<header class="page-head"><p class="eyebrow">PMSPEC · INTERACTIVE EXAMPLE</p><h1>项目创建 · 演示原型</h1><p class="muted">仅示例数据，所有操作本地模拟，刷新重置。评审状态不属于产品功能；新弹窗与详情页均独立平铺。</p></header>
+<header class="page-head"><h1>新建项目</h1><p class="muted">使用示例数据，操作在本地模拟。刷新后可重新体验。</p></header>
 <div class="proto-layout">
-<nav class="toc-sidebar" aria-label="页面索引"><strong>页面索引</strong><a href="#screen-list">01 · 项目列表</a><a href="#screen-create">02 · 新建弹窗</a><a href="#screen-detail">03 · 项目详情</a></nav>
+<nav class="toc-sidebar" aria-label="页面索引"><strong>页面索引</strong><a href="#screen-list">01 · 项目列表</a><a href="#screen-create">02 · 新建项目</a><a href="#screen-detail">03 · 项目详情</a></nav>
 <main class="sections-col">
 <section class="proto-stack" id="screen-list" aria-labelledby="heading-list">
 <h2 class="section-label" id="heading-list">01 · 项目列表</h2>
-<div class="review-tabs" data-review-tabs><span>评审状态（非产品功能）</span><div role="tablist" aria-label="列表轻量状态"><button class="review-tab" role="tab" id="tab-default" aria-controls="panel-default" aria-selected="true" data-review-state="default">默认</button> <button class="review-tab" role="tab" id="tab-empty" aria-controls="panel-empty" aria-selected="false" tabindex="-1" data-review-state="empty">空态</button></div></div>
+<div class="review-tabs" data-review-tabs><span>评审场景</span><div role="tablist" aria-label="新建项目场景"><button class="review-tab" role="tab" id="tab-default" aria-controls="panel-default" aria-selected="true" data-review-state="default">已有项目</button> <button class="review-tab" role="tab" id="tab-empty" aria-controls="panel-empty" aria-selected="false" tabindex="-1" data-review-state="empty">首次创建</button></div></div>
 <div class="proto-with-prd">
-<div class="app-window"><div class="app-bar"><strong>轻舟工作台</strong><span>网页原型 · 本地模拟</span></div><div class="app-body"><nav class="app-sidebar" aria-label="产品导航"><span class="nav-current">项目</span></nav><div class="app-main"><div class="toolbar"><h2>我的项目</h2><a class="btn btn-primary" href="#screen-create">新建项目</a></div><p class="notice" id="save-notice" role="status" hidden>已模拟保存，未连接真实服务。</p>
-<div id="panel-default" role="tabpanel" aria-labelledby="tab-default" data-review-panel="default"><div class="card item-row"><div><span class="badge">进行中</span><h3 data-project-name>品牌官网改版</h3><p class="muted">项目名称来自本地演示数据</p></div><a class="btn" href="#screen-detail">查看详情</a></div></div>
-<div id="panel-empty" role="tabpanel" aria-labelledby="tab-empty" data-review-panel="empty" hidden><div class="card empty"><h3>还没有项目</h3><p class="muted">创建第一个项目，开始整理需求。</p><a class="btn btn-primary" href="#screen-create">创建项目</a></div></div>
-</div></div></div>
-<aside class="prd-panel" aria-label="01 功能概览"><h3>功能概览</h3><ul><li><strong>项目列表</strong>：默认态展示本地示例项目名称与状态；点击「查看详情」前往独立展示的 03。</li><li><strong>新建项目</strong>：点击后前往独立展示的 02 新建弹窗。</li><li><strong>空态</strong>：无项目时展示空态说明与创建入口；评审子 Tab 只切换轻量展示状态，不删除演示数据。</li><li><strong>模拟保存结果</strong>：02 保存成功后，本页与 03 同步展示新名称并提示模拟保存；刷新后恢复初始数据。</li></ul></aside>
+<div class="app-window">
+  <div class="app-bar"><strong>工作台</strong></div>
+  <div class="app-body">
+    <nav class="app-sidebar" aria-label="产品导航"><span class="nav-current">项目</span></nav>
+    <div class="app-main">
+      <div class="toolbar"><h2>我的项目</h2><a class="btn btn-primary" href="#screen-create">新建项目</a></div>
+      <p class="notice" id="save-notice" role="status" hidden>项目已创建</p>
+      <div id="panel-default" role="tabpanel" aria-labelledby="tab-default" data-review-panel="default">
+        <div class="project-list" id="project-list">
+          <div class="card item-row"><div><span class="badge">进行中</span><h3 data-project-name>品牌官网改版</h3></div><a class="btn" href="#screen-detail">查看详情</a></div>
+        </div>
+      </div>
+      <div id="panel-empty" role="tabpanel" aria-labelledby="tab-empty" data-review-panel="empty" hidden>
+        <div class="card empty"><h3>还没有项目</h3><a class="btn btn-primary" href="#screen-create">创建项目</a></div>
+        <div class="project-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<aside class="prd-panel" aria-label="01 功能概览"><h3>功能概览</h3><ul>
+  <li><strong>新建项目</strong><br>点击后打开新建弹窗。</li>
+  <li><strong>无项目</strong><br>显示「还没有项目」，点击「创建项目」打开新建弹窗。</li>
+  <li><strong>查看详情</strong><br>打开所选项目的详情页。</li>
+</ul></aside>
 </div></section>
 <section class="proto-stack" id="screen-create" aria-labelledby="heading-create">
-<h2 class="section-label" id="heading-create">02 · 新建弹窗（独立平铺）</h2>
-<div class="review-tabs"><label for="save-outcome">评审模拟结果（非产品功能）</label><select id="save-outcome"><option value="success">保存成功</option><option value="failure">保存失败</option></select></div>
+<h2 class="section-label" id="heading-create">02 · 新建项目</h2>
+<div class="review-tabs"><label for="save-outcome">模拟保存结果</label><select id="save-outcome"><option value="success">保存成功</option><option value="failure">保存失败</option></select></div>
 <div class="proto-with-prd">
-<div class="app-window"><div class="app-bar"><strong>轻舟工作台</strong><span>网页原型 · 本地模拟</span></div><div class="app-body"><div class="app-main" inert><h2>我的项目</h2><div class="card">项目列表作为弹窗底层上下文，仅作静态示意</div></div><div class="overlay"><div class="dialog" role="dialog" aria-labelledby="dialog-title"><div class="dialog-head"><h3 id="dialog-title">新建项目</h3><a class="btn" href="#screen-list" aria-label="关闭新建弹窗并返回列表">×</a></div><form id="project-form" novalidate><div class="field"><label for="project-name">项目名称</label><input class="input" id="project-name" name="project-name" placeholder="例如：移动端体验升级" autocomplete="off" aria-describedby="name-help name-error" aria-required="true"><p class="muted" id="name-help">去除首尾空格后，输入 1–20 个字符。</p><p class="error" id="name-error" role="alert" hidden></p></div><p class="notice">演示操作，不会创建真实项目。</p><div class="actions"><a class="btn" href="#screen-list">取消</a><button class="btn btn-primary" type="submit">保存</button></div></form></div></div></div></div>
-<aside class="prd-panel" aria-label="02 功能概览"><h3>功能概览</h3><ul><li><strong>新建弹窗</strong>：在列表背景上展示，默认可见，不需要先点击才能发现。</li><li><strong>项目名称</strong>：用户输入，去除首尾空格后须为 1–20 个 Unicode 码点；为空或超限时展示错误并保留输入。</li><li><strong>保存</strong>：校验通过且模拟结果为成功时，将输入名称同步至 01 与 03，切回列表默认态并前往 01。</li><li><strong>保存失败</strong>：模拟结果选择失败时，展示失败提示，保留输入，允许切回成功后重试。</li><li><strong>取消与关闭</strong>：不保存，清空未提交输入并前往 01。此图是独立平铺的弹窗展示，返回不移除本图。</li></ul></aside>
+<div class="app-window">
+  <div class="app-bar"><strong>工作台</strong></div>
+  <div class="app-body">
+    <div class="app-main" inert><h2>我的项目</h2></div>
+    <div class="overlay"><div class="dialog" role="dialog" aria-labelledby="dialog-title">
+      <div class="dialog-head"><h3 id="dialog-title">新建项目</h3><a class="btn" href="#screen-list" aria-label="关闭新建弹窗并返回列表">×</a></div>
+      <form id="project-form" novalidate>
+        <div class="field">
+          <label for="project-name">项目名称</label>
+          <input class="input" id="project-name" name="project-name" placeholder="例如：移动端体验升级" autocomplete="off" aria-describedby="name-help name-error" aria-required="true">
+          <p class="muted" id="name-help">请输入 1–20 个字符。</p>
+          <p class="error" id="name-error" role="alert" hidden></p>
+        </div>
+        <div class="actions"><a class="btn" href="#screen-list">取消</a><button class="btn btn-primary" type="submit">保存</button></div>
+      </form>
+    </div></div>
+  </div>
+</div>
+<aside class="prd-panel" aria-label="02 功能概览"><h3>功能概览</h3><ul>
+  <li><strong>项目名称</strong><br>去掉首尾空格后须为 1–20 个字符。为空或超长时，提示修改并保留输入。</li>
+  <li><strong>保存</strong><br>成功后返回列表，新项目排在首位，状态为「进行中」。</li>
+  <li><strong>保存失败</strong><br>显示「保存失败，请重试」，保留名称，可再次保存。</li>
+  <li><strong>取消或关闭</strong><br>放弃本次输入，返回列表。</li>
+</ul></aside>
 </div></section>
 <section class="proto-stack" id="screen-detail" aria-labelledby="heading-detail">
-<h2 class="section-label" id="heading-detail">03 · 项目详情（独立平铺）</h2>
+<h2 class="section-label" id="heading-detail">03 · 项目详情</h2>
 <div class="proto-with-prd">
-<div class="app-window"><div class="app-bar"><strong>轻舟工作台</strong><span>网页原型 · 本地模拟</span></div><div class="app-body"><nav class="app-sidebar" aria-label="详情产品导航"><a href="#screen-list">项目</a></nav><div class="app-main"><a href="#screen-list">← 返回项目列表</a><h2 data-project-name>品牌官网改版</h2><div class="card"><h3>项目说明</h3><p>此页展示独立详情页。项目名称与列表保持同步，其余内容为静态示例。</p><span class="badge">进行中</span></div></div></div></div>
-<aside class="prd-panel" aria-label="03 功能概览"><h3>功能概览</h3><ul><li><strong>返回项目列表</strong>：点击前往 01。</li><li><strong>项目名称</strong>：展示当前演示项目名称，与 01 同步；刷新后恢复初始名称。</li><li><strong>项目说明</strong>：展示静态示例说明与进行中状态，不代表真实业务数据。</li></ul></aside>
+<div class="app-window">
+  <div class="app-bar"><strong>工作台</strong></div>
+  <div class="app-body">
+    <nav class="app-sidebar" aria-label="详情产品导航"><a href="#screen-list">项目</a></nav>
+    <div class="app-main"><a href="#screen-list">← 返回项目列表</a><h2 data-project-name>品牌官网改版</h2><span class="badge">进行中</span></div>
+  </div>
+</div>
+<aside class="prd-panel" aria-label="03 功能概览"><h3>功能概览</h3><ul>
+  <li><strong>项目详情</strong><br>名称和状态与列表中所选项目一致。</li>
+</ul></aside>
 </div></section>
 </main></div>
 <script>
 const projectForm = document.querySelector('#project-form');
 const nameInput = document.querySelector('#project-name');
 const nameError = document.querySelector('#name-error');
+const listScreen = document.querySelector('#screen-list');
+const rowTemplate = listScreen.querySelector('.item-row').cloneNode(true);
+const detailName = document.querySelector('#screen-detail [data-project-name]');
+const detailStatus = document.querySelector('#screen-detail .badge');
+const saveNotice = document.querySelector('#save-notice');
+let activePanel = listScreen.querySelector('[role="tabpanel"]:not([hidden])');
+activePanel.dataset.selectedProject = rowTemplate.querySelector('[data-project-name]').textContent;
 function resetForm() {
   projectForm.reset();
   nameError.hidden = true;
   nameInput.removeAttribute('aria-invalid');
 }
+function showSelectedProject() {
+  const name = activePanel.dataset.selectedProject;
+  detailName.textContent = name || '还没有项目';
+  detailStatus.hidden = !name;
+}
+function syncScenario() {
+  const nextPanel = listScreen.querySelector('[role="tabpanel"]:not([hidden])');
+  if (nextPanel === activePanel) return;
+  activePanel = nextPanel;
+  saveNotice.hidden = true;
+  resetForm();
+  showSelectedProject();
+}
+const scenarioTabs = listScreen.querySelector('[data-review-tabs]');
+scenarioTabs.addEventListener('click', syncScenario);
+scenarioTabs.addEventListener('keydown', syncScenario);
+listScreen.addEventListener('click', (event) => {
+  const link = event.target.closest('a[href="#screen-detail"]');
+  if (link) {
+    activePanel.dataset.selectedProject = link.closest('.item-row').querySelector('[data-project-name]').textContent;
+    showSelectedProject();
+  }
+});
+document.querySelectorAll('#screen-list a[href="#screen-create"]').forEach((link) => {
+  link.addEventListener('click', () => { saveNotice.hidden = true; });
+});
 projectForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const projectName = nameInput.value.trim();
   const nameLength = Array.from(projectName).length;
+  const nameInvalid = nameLength < 1 || nameLength > 20;
   let errorMessage = '';
-  if (nameLength < 1 || nameLength > 20) errorMessage = '请输入 1–20 个字符的项目名称。';
-  else if (document.querySelector('#save-outcome').value === 'failure') errorMessage = '模拟保存失败，请重试。输入已保留。';
+  if (nameInvalid) errorMessage = '请输入 1–20 个字符的项目名称。';
+  else if (document.querySelector('#save-outcome').value === 'failure') errorMessage = '保存失败，请重试';
   nameError.hidden = !errorMessage;
   nameError.textContent = errorMessage;
-  nameInput.setAttribute('aria-invalid', String(nameLength < 1 || nameLength > 20));
+  nameInput.setAttribute('aria-invalid', String(nameInvalid));
   if (errorMessage) {
-    nameInput.focus();
+    if (nameInvalid) nameInput.focus();
     return;
   }
-  document.querySelectorAll('[data-project-name]').forEach((heading) => { heading.textContent = projectName; });
-  document.querySelector('#save-notice').hidden = false;
-  document.querySelector('#tab-default').click();
+  const row = rowTemplate.cloneNode(true);
+  row.querySelector('[data-project-name]').textContent = projectName;
+  activePanel.querySelector('.project-list').prepend(row);
+  const emptyMessage = activePanel.querySelector('.empty');
+  if (emptyMessage) emptyMessage.hidden = true;
+  activePanel.dataset.selectedProject = projectName;
+  showSelectedProject();
+  saveNotice.hidden = false;
   resetForm();
   window.location.hash = 'screen-list';
 });

@@ -1,6 +1,6 @@
 import { access, copyFile, lstat, mkdir, readFile, readdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const argumentsList = process.argv.slice(2);
@@ -27,14 +27,25 @@ async function statIfPresent(path) {
   try { return await lstat(path); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
-async function assertDirectories(path) {
+// Check ancestors in order so lstat never descends through a discovered link.
+async function blockedDirectory(path) {
   const parent = dirname(path);
-  if (parent !== path) await assertDirectories(parent);
-  const stat = await statIfPresent(path);
-  if (stat && (stat.isSymbolicLink() || !stat.isDirectory())) throw new Error(`目录不是普通目录或含符号链接：${path}`);
+  if (parent !== path) {
+    const blocked = await blockedDirectory(parent);
+    if (blocked) return blocked;
+  }
+  try {
+    const stat = await statIfPresent(path);
+    if (stat && !stat.isDirectory()) return { path, reason: '目录不是普通目录或含符号链接' };
+  } catch (error) {
+    if (error.code !== 'EACCES' && error.code !== 'EPERM') throw error;
+    return { path, reason: `目录不可读（${error.code}）` };
+  }
+  return null;
 }
-await assertDirectories(workspace);
-await access(workspace, constants.W_OK);
+const workspaceBlocker = await blockedDirectory(workspace);
+if (workspaceBlocker) throw new Error(`${workspaceBlocker.reason}：${workspaceBlocker.path}`);
+await lstat(workspace); // Both modes require an existing workspace.
 const requiredFiles = [
   ...skillNames.flatMap((name) => [`${name}/SKILL.md`, `${name}/agents/openai.yaml`]),
   'pmspec-init/scripts/install.mjs',
@@ -72,40 +83,71 @@ const requiredFiles = [
   'pmspec-apply/references/review-checklist.md',
   'pmspec-apply/references/verification-harness.md',
 ];
+const invalidSources = [];
 for (const requiredFile of requiredFiles) {
-  const sourceStat = await statIfPresent(join(skillsRoot, requiredFile));
-  if (!sourceStat?.isFile() || sourceStat.isSymbolicLink()) throw new Error(`来源不完整：${requiredFile}`);
+  const path = join(skillsRoot, requiredFile);
+  if (await blockedDirectory(dirname(path)) || !(await statIfPresent(path))?.isFile()) invalidSources.push(requiredFile);
 }
+if (invalidSources.length) throw new Error(`来源不完整：\n${invalidSources.join('\n')}`);
 const copies = [];
 const missingDirectories = new Set();
-async function compare(source, target) {
+const conflictReasons = new Map();
+const extra = [];
+async function compareEntries(source, target) {
   const sourceStat = await lstat(source);
   const targetStat = await statIfPresent(target);
-  if (sourceStat.isSymbolicLink() || targetStat?.isSymbolicLink()) throw new Error(`不处理符号链接：${target}`);
+  if (sourceStat.isSymbolicLink() || targetStat?.isSymbolicLink()) {
+    conflictReasons.set(target, '不处理符号链接');
+    return;
+  }
   if (sourceStat.isDirectory()) {
-    if (targetStat && !targetStat.isDirectory()) throw new Error(`目录冲突：${target}`);
+    if (targetStat && !targetStat.isDirectory()) {
+      conflictReasons.set(target, '应为目录');
+      return;
+    }
     if (!targetStat) missingDirectories.add(target);
-    const sourceEntries = await readdir(source);
+    const sourceEntries = (await readdir(source)).sort();
     if (targetStat) {
-      const extras = (await readdir(target)).filter((entry) => !sourceEntries.includes(entry));
-      if (extras.length) throw new Error(`目标含额外文件，需人工协调：${target}/${extras[0]}`);
+      for (const entry of await readdir(target)) {
+        if (!sourceEntries.includes(entry)) extra.push(relative(workspace, join(target, entry)));
+      }
     }
     for (const entry of sourceEntries) await compare(join(source, entry), join(target, entry));
   } else {
-    if (!sourceStat.isFile() || (targetStat && !targetStat.isFile())) throw new Error(`文件类型冲突：${target}`);
-    if (targetStat) {
-      if (!(await readFile(source)).equals(await readFile(target))) throw new Error(`内容不同，未覆盖：${target}`);
+    if (!sourceStat.isFile() || (targetStat && !targetStat.isFile())) {
+      conflictReasons.set(target, '文件类型冲突');
+    } else if (targetStat) {
+      if (!(await readFile(source)).equals(await readFile(target))) conflictReasons.set(target, '内容不同');
     } else copies.push({ source, target });
   }
 }
-for (const skillName of skillNames) {
-  const target = join(workspace, skillDirectory, skillName);
-  await assertDirectories(dirname(target));
-  await compare(join(skillsRoot, skillName), target);
+async function compare(source, target) {
+  try {
+    await compareEntries(source, target);
+  } catch (error) {
+    if (error.code !== 'EACCES' && error.code !== 'EPERM') throw error;
+    conflictReasons.set(target, `缺少读取权限（${error.code}）`);
+  }
 }
-await assertDirectories(dirname(agentTarget));
-await compare(agentSource, agentTarget);
-if (!options.check) {
+const roots = skillNames.map(name => [join(skillsRoot, name), join(workspace, skillDirectory, name)]);
+roots.push([agentSource, agentTarget]);
+for (const [source, target] of roots) {
+  const blocked = await blockedDirectory(dirname(target));
+  if (blocked) conflictReasons.set(blocked.path, blocked.reason);
+  else await compare(source, target);
+}
+const conflicts = [...conflictReasons].map(([path, reason]) => ({ path: relative(workspace, path), reason }));
+const missing = [...missingDirectories, ...copies.map(copy => copy.target)].map(path => relative(workspace, path)).sort();
+const blocked = conflicts.length > 0 || extra.length > 0;
+if (!options.check && !blocked) {
+  // Check the closest existing parent of every planned addition before writing.
+  const parents = new Set();
+  for (const path of missing) {
+    let parent = dirname(join(workspace, path));
+    while (!(await statIfPresent(parent))) parent = dirname(parent);
+    parents.add(parent);
+  }
+  for (const parent of parents) await access(parent, constants.W_OK | constants.X_OK);
   for (const directory of missingDirectories) await mkdir(directory, { recursive: true });
   for (const { source, target } of copies) {
     await mkdir(dirname(target), { recursive: true });
@@ -119,5 +161,10 @@ console.info(JSON.stringify({
   skills: skillNames,
   agent: agentTarget,
   newFiles: copies.length,
+  differences: { missing, conflicts, extra: extra.sort() },
   runtimeDiscovery: '未验证；需宿主技能发现与独立 Agent 冒烟',
 }, null, 2));
+if (blocked) {
+  console.error('目标存在冲突或额外内容，未写入。请核对 differences。');
+  process.exitCode = 1;
+}
