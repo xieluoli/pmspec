@@ -50,6 +50,8 @@ try {
     for (const file of ['references/design-system.md', 'templates/design/DESIGN.md', 'templates/design/foundations.md', 'templates/design/components.md', 'templates/design/patterns.md', 'templates/design/brand.md']) {
       assert.equal(await readFile(join(skillRoot, 'pmspec-init', file), 'utf8'), await readFile(join(root, 'skills/pmspec-init', file), 'utf8'));
     }
+    const flowReference = 'pmspec-explore/references/mindline.md';
+    assert.equal(await readFile(join(skillRoot, flowReference), 'utf8'), await readFile(join(root, 'skills', flowReference), 'utf8'));
     for (const file of ['references/board.md', 'references/annotations.md', 'assets/example.html']) {
       assert.equal(await readFile(join(skillRoot, 'pmspec-apply-artifacts', file), 'utf8'), await readFile(join(root, 'skills/pmspec-apply-artifacts', file), 'utf8'));
     }
@@ -149,6 +151,7 @@ try {
     'pmspec-apply-artifacts/assets/example.html',
     'pmspec-apply-artifacts/references/board.md',
     'pmspec-apply-artifacts/agents/openai.yaml',
+    'pmspec-explore/references/mindline.md',
     'pmspec-explore/references/readiness.md',
     'pmspec-propose/references/requirement.md',
     'pmspec-apply/references/incremental-review.md',

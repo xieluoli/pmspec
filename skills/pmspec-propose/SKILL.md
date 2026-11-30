@@ -1,6 +1,6 @@
 ---
 name: pmspec-propose
-description: 将已确认的产品需求创建或修订为唯一的 proposal.md，保持最终需求口径，排除聊天演变史。不生成规格、技术设计或研发任务。
+description: 将已确认的产品需求写为 proposal.md。涉及交互原型时同步交付 mindline.md，记录已确认的页面、状态和交互路径。
 argument-hint: "[需求名]"
 disable-model-invocation: true
 ---
@@ -24,6 +24,6 @@ disable-model-invocation: true
 
 ## 交付
 
-只创建或修订提案。交付前对照批准范围检查漏项、扩项、矛盾及独立可读性。存量资产按[交付约定](../pmspec-apply/references/delivery.md)保护与清理。
+涉及交互原型时，将已确认的[流程图](../pmspec-explore/references/mindline.md)存为与 `proposal.md` 同目录的 `mindline.md`，提案用 `./mindline.md` 相对链接引用。直接进入 Propose 时，依据已确认的流程整理该图。获准的流程修订同步到提案和图。
 
-交付路径、实际变化和未决项，等待提案审阅。确认后给带真实名称的默认原型命令：Claude Code 用 `/pmspec-apply-artifacts 需求名`，Codex 用 `$pmspec-apply-artifacts 需求名`。由用户选择何时进入原型阶段。
+交付前对照批准范围核对漏项、扩项、矛盾及独立可读性。存量资产按[交付约定](../pmspec-apply/references/delivery.md)保护与清理。报告文件路径、实际变化和未决项，等待用户审阅。确认后给带真实名称的默认原型命令，Claude Code 用 `/pmspec-apply-artifacts 需求名`，Codex 用 `$pmspec-apply-artifacts 需求名`。由用户选择何时进入原型阶段。

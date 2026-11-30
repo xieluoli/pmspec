@@ -4,10 +4,10 @@
 
 ## 走一遍工作流
 
-1. 想法未定，用 Explore 确认用户目标、入口、保存结果和失败恢复。
-2. 口径已定，用 `/pmspec-propose create-item` 或 `$pmspec-propose create-item` 生成提案，填写已确认的产品发布版本。提案写清列表、新建、取消和保存后回到列表。有已确认提案时直接走下一步。
-3. 用户批准提案后，用 `/pmspec-apply-artifacts create-item` 或 `$pmspec-apply-artifacts create-item` 生成单文件画板。当前版本浏览器实测并通过命名审核后，交用户验收。
-4. 需要整理时用 Review。核对提案、画面和旁注的最终口径，发布状态按用户明确指令更新。
+1. 想法未定，用 Explore 确认用户目标，按[流程图写法](../skills/pmspec-explore/references/mindline.md)梳理从列表进入新建、保存后回到列表，以及取消和失败恢复分支。在对话中确认共识与流程图。
+2. 口径已定，用 `/pmspec-propose create-item` 或 `$pmspec-propose create-item` 生成 `proposal.md` 和同目录的 `mindline.md`。提案填写已确认的产品发布版本并链接流程图。有已确认提案时可直接走下一步。
+3. 用户批准提案后，用 `/pmspec-apply-artifacts create-item` 或 `$pmspec-apply-artifacts create-item` 按流程制作单文件画板。当前版本浏览器实测并通过命名审核后，交用户验收。
+4. 需要整理时用 Review。核对提案、已有流程图、画面和旁注的最终口径，发布状态按用户明确指令更新。
 
 ## 直接体验 Artifacts
 

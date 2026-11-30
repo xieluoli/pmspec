@@ -52,7 +52,7 @@ HTML 仍自包含、双击可用；自动验证的 HTTP 入口不成为交付依
 {
   "subagent_type": "prototype-review",
   "description": "独立审核当前原型与证据",
-  "prompt": "按本次 apply 技能路径下的共享清单只读审核。交审输入：目标 HTML 与版本、proposal 与批准来源、设计依据及适用范围、复用映射、版式与 pmspec-apply 的绝对路径（Artifacts 同附 pmspec-apply-artifacts 路径）、当前浏览器证据与 Not run、上一轮报告及本轮修改（首审写无）；增量时附可核验基线、完整差异、影响范围与逐项证据链，无可靠基线退全量。返回完整评分报告，末行按清单固定格式。",
+  "prompt": "按本次 apply 技能路径下的共享清单只读审核。提供目标 HTML 与版本、proposal、适用的用户流程图、批准来源、设计依据及适用范围、复用映射、版式与 pmspec-apply 的绝对路径（Artifacts 同附 pmspec-apply-artifacts 路径）、当前浏览器证据与 Not run、上一轮报告及本轮修改（首审写无）。增量时附可核验基线、完整差异、影响范围与逐项证据链，无可靠基线退全量。返回完整评分报告，末行按清单固定格式。",
   "run_in_background": false
 }
 ```

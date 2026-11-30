@@ -15,7 +15,7 @@ Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-a
 
 1. 按[共同约定](../pmspec-propose/references/requirement.md)核对需求根目录、获准规则和正式入口。按[交付约定](../pmspec-apply/references/delivery.md)处理候选稿、正式入口和已审阅历史。
 2. 按[设计交接](../pmspec-apply/references/design-context.md)选择项目规范或内置主题。既有页面只画本次变化及走通流程所需的上下文。
-3. 先按 [流程与状态](references/board.md) 列出用户从哪里开始、点什么、到哪一页、如何完成和返回，再列各步适用状态与异常恢复。用这张路径表决定画板顺序、模拟数据和验证用例。局部修订按 [增量验证](../pmspec-apply/references/incremental-review.md) 确定影响面。
+3. 按[流程图约定](../pmspec-explore/references/mindline.md#用于原型)读取已有的 `mindline.md`，依 [画板规范](references/board.md) 展开需要展示的流程步骤和状态。用这些路径决定画板、模拟数据和验证用例。局部修订按 [增量验证](../pmspec-apply/references/incremental-review.md) 确定影响面。
 
 ## 制作画板
 
@@ -28,4 +28,4 @@ Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-a
 
 1. 按 [运行契约](../pmspec-apply/references/runtime.md) 使用浏览器打开交付 HTML。实测图示锚点、从画板进入的状态、从真实入口走到完成、异常恢复、返回及重置；同时检查桌面和窄屏、旁注边缘与关闭、设备内滚动、控制台和离线外部请求。记录当前文件版本、步骤、结果及未测项。
 2. 按运行契约调用命名 `prototype-review` 并等待完整报告，交审写明 Artifacts 及两个 Apply 技能的绝对路径。修复必改项后复测并交回复审。缺当前浏览器证据或有效独立审核时以草稿交付。
-3. 默认交付当前提案与一个自包含 HTML。提案、画面和旁注同步本次批准的变更。汇报入口、实测、独立审核、未验证项和待验收事项。过程证据与已审阅版本按[交付约定](../pmspec-apply/references/delivery.md)保留。
+3. 按[交付约定](../pmspec-apply/references/delivery.md)报告当前提案、适用的流程图和自包含 HTML 入口，并保留过程证据与已审阅版本。汇报实测、独立审核、未验证项和待验收事项。

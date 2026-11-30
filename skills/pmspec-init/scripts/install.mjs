@@ -55,6 +55,7 @@ const requiredFiles = [
   'pmspec-init/templates/design/components.md',
   'pmspec-init/templates/design/patterns.md',
   'pmspec-init/templates/design/brand.md',
+  'pmspec-explore/references/mindline.md',
   'pmspec-explore/references/readiness.md',
   'pmspec-propose/references/requirement.md',
   'pmspec-propose/templates/proposal.md',
