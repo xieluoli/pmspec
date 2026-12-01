@@ -58,6 +58,8 @@ const requiredFiles = [
   'pmspec-explore/references/mindline.md',
   'pmspec-explore/references/readiness.md',
   'pmspec-propose/references/requirement.md',
+  'pmspec-propose/references/module-agents.md',
+  'pmspec-propose/scripts/prepare-module-agents.mjs',
   'pmspec-propose/templates/proposal.md',
   'pmspec-apply-artifacts/assets/example.html',
   'pmspec-apply-artifacts/references/board.md',

@@ -22,6 +22,8 @@
 
 已有经典原型可显式使用 [pmspec-apply](skills/pmspec-apply/SKILL.md)。需求名、批准依据与发布状态见[共同约定](skills/pmspec-propose/references/requirement.md)。
 
+多个业务模块需要并行撰写或优化时，按[多模块协作](skills/pmspec-propose/references/module-agents.md)固化项目 Agent 与文件归属。获准采用经典拆分版式时，模块各有一份 HTML，由总索引汇总。
+
 ## 看交付
 
 交互原型需求的默认结构如下。

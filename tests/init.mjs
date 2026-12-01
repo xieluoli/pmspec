@@ -154,6 +154,8 @@ try {
     'pmspec-explore/references/mindline.md',
     'pmspec-explore/references/readiness.md',
     'pmspec-propose/references/requirement.md',
+    'pmspec-propose/references/module-agents.md',
+    'pmspec-propose/scripts/prepare-module-agents.mjs',
     'pmspec-apply/references/incremental-review.md',
     'pmspec-apply/references/verification-harness.md',
     ...['browser-checks.js', 'check-review.mjs', 'inspect-html.mjs', 'preview.mjs']

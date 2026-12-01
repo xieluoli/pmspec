@@ -22,8 +22,10 @@ disable-model-invocation: true
 
 状态或分档需要对照时，用一张表写清生效条件、显示结果和可执行的操作。条件重叠时标明优先顺序，数值区间写清单位和端点归属。
 
+多项独立业务需要并行写需求时，按[多模块协作](references/module-agents.md)复用或建立项目级 Agent。各模块写分派的说明或草稿，主 Agent 汇总批准口径、跨模块规则与流程图。
+
 ## 交付
 
 涉及交互原型时，将已确认的[流程图](../pmspec-explore/references/mindline.md)存为与 `proposal.md` 同目录的 `mindline.md`，提案用 `./mindline.md` 相对链接引用。直接进入 Propose 时，依据已确认的流程整理该图。获准的流程修订同步到提案和图。
 
-交付前对照批准范围核对漏项、扩项、矛盾及独立可读性。存量资产按[交付约定](../pmspec-apply/references/delivery.md)保护与清理。报告文件路径、实际变化和未决项，等待用户审阅。确认后给带真实名称的默认原型命令，Claude Code 用 `/pmspec-apply-artifacts 需求名`，Codex 用 `$pmspec-apply-artifacts 需求名`。由用户选择何时进入原型阶段。
+交付前对照批准范围核对漏项、扩项、矛盾及独立可读性。存量资产按[交付约定](../pmspec-apply/references/delivery.md)保护与清理。报告文件路径、实际变化和未决项，等待用户审阅。确认后给带真实名称的原型命令。默认 Claude Code 用 `/pmspec-apply-artifacts 需求名`，Codex 用 `$pmspec-apply-artifacts 需求名`。已确认分模块制作经典原型时，给 `/pmspec-apply 需求名` 或 `$pmspec-apply 需求名`。由用户选择何时进入原型阶段。

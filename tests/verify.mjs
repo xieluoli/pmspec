@@ -170,4 +170,7 @@ console.info(incremental.stdout.trim());
 const initialization = spawnSync(process.execPath, [join(root, 'tests/init.mjs')], { encoding: 'utf8' });
 assert.equal(initialization.status, 0, initialization.stderr);
 console.info(initialization.stdout.trim());
+const moduleAgents = spawnSync(process.execPath, [join(root, 'tests/module-agents.mjs')], { encoding: 'utf8' });
+assert.equal(moduleAgents.status, 0, moduleAgents.stderr);
+console.info(moduleAgents.stdout.trim());
 console.info(`通过：${skillNames.length} 个技能、${linkCount} 个内部链接、脚本语法、3 个自包含 HTML、内嵌一致性与幂等/拒绝错误输入`);
