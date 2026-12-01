@@ -147,69 +147,228 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>
 <!-- @pmspec:runtime:end -->
 <style>
-.proto-group, #seat-overview { scroll-margin-top: 24px; }
+body {
+  --canvas: #fff;
+  --surface: #fff;
+  --muted: #f2f5f3;
+  --text: #202823;
+  --text-muted: #536159;
+  --border: #dce4df;
+  --primary: #245a48;
+  --primary-hover: #184737;
+  --primary-soft: #eaf3ee;
+  --focus: #407862;
+  --rail: #eff2f0;
+  --board-heading-height: 27px;
+  max-width: 1344px;
+  margin-inline: auto;
+  padding: 24px clamp(16px, 7.4vw, 86px) 48px clamp(16px, 4.7vw, 62px);
+}
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin-bottom: 24px;
+}
+.page-head h1 { font-size: 24px; margin: 0; }
+.page-head p { margin: 0; font-size: 12px; }
+.proto-layout {
+  display: grid;
+  grid-template-columns: clamp(144px, 19vw, 214px) minmax(0, 1fr);
+  gap: clamp(28px, 9.4vw, 104px);
+}
+.toc-sidebar, .group-layout > .prd-panel {
+  background: var(--rail);
+  border: 0;
+  border-radius: 6px;
+}
+.toc-sidebar {
+  min-height: min(55vh, 470px);
+  padding: 20px 22px;
+}
+#board-directory summary, .group-boards summary { cursor: pointer; }
+#board-directory > summary { font-size: 15px; font-weight: 650; margin-bottom: 12px; }
+.directory-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin-bottom: 8px;
+}
+#board-directory a { margin-top: 0; }
+.directory-group > a { color: var(--text); font-weight: 600; }
+.directory-group details { color: var(--text-muted); font-size: 11px; }
+.directory-group details[open] { flex-basis: 100%; }
+.directory-group ul { margin: 4px 0 8px; padding-inline-start: 15px; }
+.directory-group ul a { padding-block: 4px; overflow-wrap: anywhere; }
+.proto-group, .group-layout > .prd-panel { scroll-margin-top: 24px; }
+.proto-group + .proto-group {
+  margin-top: 17px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
 .group-heading, .board-heading, .experience-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 12px;
+  gap: 4px 10px;
 }
-.group-heading h2, .board-heading h3, .board-heading h4 { margin: 0; }
-.board-heading h3, .board-heading h4 { font-size: 14px; font-weight: 500; }
-.group-layout, .review-row { display: grid; align-items: start; gap: 16px; }
-.group-layout { grid-template-columns: minmax(0, 1fr); }
-.review-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
-.group-boards .proto-stack { min-width: 0; margin-bottom: 24px; }
-.review-entry, .group-heading a, #board-directory a {
+.group-heading { margin-bottom: 4px; }
+.group-heading h2 { margin: 0; font-size: 17px; line-height: 1.3; }
+.group-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(18px, 2.5vw, 32px);
+}
+.group-boards { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.review-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.group-boards .proto-stack { min-width: 0; margin: 0; }
+.board-heading { align-content: center; min-height: var(--board-heading-height); gap: 0 4px; padding-bottom: 4px; }
+.board-heading h3 { margin: 0; font-size: 11px; font-weight: 550; }
+.review-entry, .group-heading a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
   color: var(--primary);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.review-entry { padding: 0 2px; background: none; border: 0; }
-#board-directory a { margin-top: 0; }
-#board-directory ul { margin: 0; padding-inline-start: 20px; }
-.proto-group summary, #board-directory summary { padding-block: 10px; min-height: 44px; cursor: pointer; }
-.seat-device { height: auto; }
-.seat-device .app-main { padding: 16px; }
-.seat-device .card { padding: 12px; }
-.seat-device [data-date-control] { display: block; margin-bottom: 12px; }
-.seat-device .notice { margin-bottom: 12px; }
-.seat-device h2 { font-size: 17px; }
-#experience { max-width: 34rem; margin: auto; }
-.experience-tools { justify-content: flex-start; }
-.experience-tools label { display: flex; flex-wrap: wrap; gap: 6px; }
-@media (min-width: 1180px) {
-  .group-layout:has(> .prd-panel) { grid-template-columns: minmax(0, 1fr) minmax(14rem, 24%); }
-  .group-layout > .prd-panel { position: sticky; top: 24px; max-height: calc(100dvh - 48px); }
+.group-heading a { display: none; }
+.review-entry { min-height: 22px; padding: 0; border: 0; background: none; font-size: 10px; }
+.group-boards summary { color: var(--text-muted); padding: 3px 0; font-size: 12px; }
+.group-layout > .prd-panel { max-height: none; padding: 17px 19px; overflow: visible; }
+.overview-copy { position: sticky; top: 24px; }
+.overview-copy h3 { margin: 0 0 11px; font-size: 13px; }
+.overview-copy dl { margin: 0; font-size: 12px; }
+.overview-copy dt { font-weight: 650; }
+.overview-copy dd { margin: 0 0 11px; color: var(--text-muted); }
+.overview-copy dd:last-child { margin-bottom: 0; }
+[data-preview] { container-type: inline-size; }
+.seat-device {
+  --screen-space: clamp(6px, 7cqw, 12px);
+  --screen-text: clamp(9px, 9.4cqw, 12px);
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 10 / 17;
+  min-height: 176px;
+  height: auto;
+  background: #f8faf9;
+  border-radius: 12px;
+  box-shadow: 0 2px 5px #2028230c;
+  font-size: var(--screen-text);
+  line-height: 1.38;
 }
-@media (max-width: 560px) {
+.seat-device .app-bar {
+  height: auto;
+  padding: var(--screen-space);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.seat-device .app-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 5px;
+  padding: var(--screen-space);
+}
+.seat-device h2 { margin: 0; font-size: 1.3em; line-height: 1.2; }
+.seat-values {
+  margin: 0;
+  padding: var(--screen-space);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.seat-values span { color: var(--text-muted); }
+.seat-device [data-date-control] { display: grid; gap: 2px; }
+.seat-device select {
+  width: 100%;
+  min-width: 0;
+  padding: 2px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.seat-device .notice {
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--primary-soft);
+}
+.seat-device[data-tone="error"] .notice { color: #882c3a; background: #faeced; }
+.seat-device[data-tone="waiting"] .notice { color: #715224; background: #faf1df; }
+.seat-actions { padding: 0 var(--screen-space) var(--screen-space); }
+.seat-device .btn { width: 100%; min-height: 24px; padding: 4px; border-radius: 5px; font-size: .96em; }
+#experience { max-width: 26rem; margin-inline: auto; }
+.experience-tools { justify-content: flex-start; margin-bottom: 14px; }
+.experience-tools label { display: flex; flex-wrap: wrap; gap: 6px; }
+#live-seat .seat-device { --screen-space: 16px; --screen-text: 15px; aspect-ratio: auto; min-height: 420px; }
+#live-seat .seat-device .btn, #live-seat select { min-height: 44px; }
+@media (min-width: 1031px) {
+  .group-layout:has(> .prd-panel) { grid-template-columns: minmax(0, 1fr) clamp(166px, 19vw, 222px); }
+  .group-layout > .prd-panel { margin-top: var(--board-heading-height); }
+}
+@media (max-width: 1030px) {
+  body { padding-inline: clamp(16px, 4.7vw, 48px); }
+  .proto-layout { gap: 24px; }
+  .group-heading a { display: inline-flex; min-height: 44px; }
+  .overview-copy { position: static; }
+}
+@media (max-width: 850px) {
+  .proto-layout { display: block; }
+  .toc-sidebar { min-height: 0; padding: 10px 14px; }
+  #board-directory > summary { padding: 9px 0; margin-bottom: 0; }
+  .directory-group > a { padding-block: 10px; }
+  .directory-group summary { padding-block: 10px; }
+  .review-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board-heading h3 { font-size: 14px; }
+  .review-entry { min-height: 44px; font-size: 12px; }
+}
+@media (max-width: 520px) {
   .review-row { grid-template-columns: minmax(0, 1fr); }
+  .group-boards { width: min(100%, 19rem); margin-inline: auto; }
 }
 </style>
 </head>
 <body>
 <header class="page-head">
   <h1>自习座位 App</h1>
-  <p class="muted">虚构样例，预约结果在本地模拟。</p>
+  <p class="muted">虚构样例，预约与签到在本地模拟。</p>
 </header>
 <div class="proto-layout" id="gallery">
   <nav class="toc-sidebar" aria-label="画板目录">
     <details id="board-directory" open>
-      <summary>画板目录</summary>
-      <a href="#reserve-seat">预约座位</a>
-      <ul>
-        <li><a href="#screen-seat-list">选座</a></li>
-        <li><a href="#screen-seat-ready">确认预约 · 待确认</a></li>
-        <li><a href="#screen-seat-failed">确认预约 · 提交失败</a></li>
-        <li><a href="#screen-seat-taken">确认预约 · 时段已占用</a></li>
-        <li><a href="#screen-seat-receipt">预约凭证</a></li>
-        <li><a href="#screen-seat-long-name">选座 · 较长座位名</a></li>
-      </ul>
+      <summary>目录</summary>
+      <div class="directory-group">
+        <a href="#reserve-seat">预约座位</a>
+        <details>
+          <summary aria-label="预约座位画板">画板</summary>
+          <ul>
+            <li><a href="#screen-seat-list">选座</a></li>
+            <li><a href="#screen-seat-ready">确认预约 · 待确认</a></li>
+            <li><a href="#screen-seat-failed">确认预约 · 提交失败</a></li>
+            <li><a href="#screen-seat-taken">确认预约 · 时段已占用</a></li>
+            <li><a href="#screen-seat-receipt">预约凭证</a></li>
+            <li><a href="#screen-seat-guide">到场须知</a></li>
+            <li><a href="#screen-seat-long-name">选座 · 较长座位名</a></li>
+          </ul>
+        </details>
+      </div>
+      <div class="directory-group">
+        <a href="#check-in">到场签到</a>
+        <details>
+          <summary aria-label="到场签到画板">画板</summary>
+          <ul>
+            <li><a href="#screen-check-in-record">我的预约</a></li>
+            <li><a href="#screen-check-in-ready">可签到</a></li>
+            <li><a href="#screen-check-in-early">未到签到时间</a></li>
+            <li><a href="#screen-check-in-done">签到成功</a></li>
+          </ul>
+        </details>
+      </div>
     </details>
   </nav>
   <main class="sections-col">
@@ -220,74 +379,148 @@ document.addEventListener('DOMContentLoaded', () => {
       </header>
       <div class="group-layout">
         <div class="group-boards">
-          <article class="proto-stack" id="screen-seat-list" data-board tabindex="-1" aria-labelledby="seat-list-title">
-            <header class="board-heading">
-              <h3 id="seat-list-title">选座</h3>
-              <button class="review-entry" type="button" aria-label="进入体验 选座">进入体验</button>
-            </header>
-            <div data-preview inert></div>
-          </article>
-          <h3 id="seat-confirm-title">确认预约</h3>
-          <div class="review-row" role="group" aria-labelledby="seat-confirm-title">
+          <div class="review-row" role="group" aria-label="选座与确认状态">
+            <article class="proto-stack" id="screen-seat-list" data-board tabindex="-1" aria-labelledby="seat-list-title">
+              <header class="board-heading">
+                <h3 id="seat-list-title">选座</h3>
+                <button class="review-entry" type="button" aria-label="进入体验 选座">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
             <article class="proto-stack" id="screen-seat-ready" data-board tabindex="-1" aria-labelledby="seat-ready-title">
               <header class="board-heading">
-                <h4 id="seat-ready-title">待确认</h4>
+                <h3 id="seat-ready-title">待确认</h3>
                 <button class="review-entry" type="button" aria-label="进入体验 确认预约 待确认">进入体验</button>
               </header>
               <div data-preview inert></div>
             </article>
             <article class="proto-stack" id="screen-seat-failed" data-board tabindex="-1" aria-labelledby="seat-failed-title">
               <header class="board-heading">
-                <h4 id="seat-failed-title">提交失败</h4>
+                <h3 id="seat-failed-title">提交失败</h3>
                 <button class="review-entry" type="button" aria-label="进入体验 确认预约 提交失败">进入体验</button>
               </header>
               <div data-preview inert></div>
             </article>
             <article class="proto-stack" id="screen-seat-taken" data-board tabindex="-1" aria-labelledby="seat-taken-title">
               <header class="board-heading">
-                <h4 id="seat-taken-title">时段已占用</h4>
+                <h3 id="seat-taken-title">时段占用</h3>
                 <button class="review-entry" type="button" aria-label="进入体验 确认预约 时段已占用">进入体验</button>
               </header>
               <div data-preview inert></div>
             </article>
           </div>
-          <article class="proto-stack" id="screen-seat-receipt" data-board tabindex="-1" aria-labelledby="seat-receipt-title">
-            <header class="board-heading">
-              <h3 id="seat-receipt-title">预约凭证</h3>
-              <button class="review-entry" type="button" aria-label="进入体验 预约凭证">进入体验</button>
-            </header>
-            <div data-preview inert></div>
-          </article>
-          <details>
-            <summary>其他状态（1）</summary>
-            <article class="proto-stack" id="screen-seat-long-name" data-board tabindex="-1" aria-labelledby="seat-long-name-title">
+          <div class="review-row" role="group" aria-label="预约完成后的画面">
+            <article class="proto-stack" id="screen-seat-receipt" data-board tabindex="-1" aria-labelledby="seat-receipt-title">
               <header class="board-heading">
-                <h3 id="seat-long-name-title">较长座位名</h3>
-                <button class="review-entry" type="button" aria-label="进入体验 选座 较长座位名">进入体验</button>
+                <h3 id="seat-receipt-title">预约凭证</h3>
+                <button class="review-entry" type="button" aria-label="进入体验 预约凭证">进入体验</button>
               </header>
               <div data-preview inert></div>
             </article>
+            <article class="proto-stack" id="screen-seat-guide" data-board tabindex="-1" aria-labelledby="seat-guide-title">
+              <header class="board-heading">
+                <h3 id="seat-guide-title">到场须知</h3>
+                <button class="review-entry" type="button" aria-label="进入体验 到场须知">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+          </div>
+          <details>
+            <summary>其他状态（1）</summary>
+            <div class="review-row">
+              <article class="proto-stack" id="screen-seat-long-name" data-board tabindex="-1" aria-labelledby="seat-long-name-title">
+                <header class="board-heading">
+                  <h3 id="seat-long-name-title">较长座位名</h3>
+                  <button class="review-entry" type="button" aria-label="进入体验 选座 较长座位名">进入体验</button>
+                </header>
+                <div data-preview inert></div>
+              </article>
+            </div>
           </details>
         </div>
         <aside class="prd-panel" id="seat-overview" tabindex="-1" aria-labelledby="seat-overview-title">
-          <h3 id="seat-overview-title">功能概览</h3>
-          <ul>
-            <li><strong>确认预约</strong><br>提交成功后显示预约凭证。提交失败保留座位与时段，可在原页重试。若时段已被占用，显示「重新选座」，返回列表时保留所选日期。</li>
-          </ul>
+          <div class="overview-copy">
+            <h3 id="seat-overview-title">功能概览</h3>
+            <dl>
+              <dt>确认预约</dt>
+              <dd>提交成功后显示预约凭证。提交失败时保留座位与时段，可在原页重试。</dd>
+              <dt>时段占用</dt>
+              <dd>显示「重新选座」，返回时保留所选日期。</dd>
+              <dt>到场须知</dt>
+              <dd>从凭证进入，可查看签到开放时间和当天的预约。</dd>
+            </dl>
+          </div>
+        </aside>
+      </div>
+    </section>
+    <section class="proto-group" id="check-in" aria-labelledby="check-in-title">
+      <header class="group-heading">
+        <h2 id="check-in-title">到场签到</h2>
+        <a href="#check-in-overview">功能概览</a>
+      </header>
+      <div class="group-layout">
+        <div class="group-boards">
+          <div class="review-row" role="group" aria-label="签到步骤与状态">
+            <article class="proto-stack" id="screen-check-in-record" data-board tabindex="-1" aria-labelledby="check-in-record-title">
+              <header class="board-heading">
+                <h3 id="check-in-record-title">我的预约</h3>
+                <button class="review-entry" type="button" aria-label="进入体验 我的预约">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+            <article class="proto-stack" id="screen-check-in-ready" data-board tabindex="-1" aria-labelledby="check-in-ready-title">
+              <header class="board-heading">
+                <h3 id="check-in-ready-title">可签到</h3>
+                <button class="review-entry" type="button" aria-label="进入体验 到场签到 可签到">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+            <article class="proto-stack" id="screen-check-in-early" data-board tabindex="-1" aria-labelledby="check-in-early-title">
+              <header class="board-heading">
+                <h3 id="check-in-early-title">未到时间</h3>
+                <button class="review-entry" type="button" aria-label="进入体验 到场签到 未到时间">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+            <article class="proto-stack" id="screen-check-in-done" data-board tabindex="-1" aria-labelledby="check-in-done-title">
+              <header class="board-heading">
+                <h3 id="check-in-done-title">签到成功</h3>
+                <button class="review-entry" type="button" aria-label="进入体验 签到成功">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+          </div>
+        </div>
+        <aside class="prd-panel" id="check-in-overview" tabindex="-1" aria-labelledby="check-in-overview-title">
+          <div class="overview-copy">
+            <h3 id="check-in-overview-title">功能概览</h3>
+            <dl>
+              <dt>查看签到</dt>
+              <dd>预约开场前 15 分钟开放签到。未到时间时提示开放时间，可返回原预约。</dd>
+              <dt>签到结果</dt>
+              <dd>签到成功后显示「已签到」，仍可看到原座位和预约时段。</dd>
+            </dl>
+          </div>
         </aside>
       </div>
     </section>
   </main>
 </div>
-<section id="experience" aria-label="预约座位体验" hidden>
+<section id="experience" aria-label="自习座位体验" hidden>
   <div class="experience-tools">
     <button class="btn" type="button" id="return-to-board">返回画板</button>
     <button class="btn" type="button" id="reset-scene">重置场景</button>
-    <label id="simulate-outcome">模拟提交结果
+    <label data-simulates="screen-seat-ready" hidden>模拟提交结果
       <select id="seat-outcome">
         <option value="screen-seat-receipt">成功</option>
         <option value="screen-seat-failed">提交失败</option>
         <option value="screen-seat-taken">时段已占用</option>
+      </select>
+    </label>
+    <label data-simulates="screen-check-in-record" hidden>模拟签到时间
+      <select>
+        <option value="screen-check-in-ready">已进入签到时段</option>
+        <option value="screen-check-in-early">未到签到时间</option>
       </select>
     </label>
   </div>
@@ -295,21 +528,20 @@ document.addEventListener('DOMContentLoaded', () => {
 </section>
 <template id="seat-device">
   <div class="app-window seat-device">
-    <div class="app-bar"><strong>自习座位</strong></div>
+    <header class="app-bar"><h2 data-page-title></h2></header>
     <div class="app-main">
-      <h2 data-page-title></h2>
-      <div class="card">
-        <label data-date-control>预约日期
-          <select data-date-choice>
-            <option value="dec-11">12 月 11 日</option>
-            <option value="dec-12">12 月 12 日</option>
-          </select>
-        </label>
-        <p><strong data-seat></strong><br><span data-date></span> · 14:00–15:00</p>
-        <p class="notice" data-feedback role="status"></p>
-        <button class="btn btn-primary" type="button" data-next></button>
-      </div>
+      <label data-date-control>预约日期
+        <select data-date-choice>
+          <option value="dec-11">12 月 11 日</option>
+          <option value="dec-12">12 月 12 日</option>
+        </select>
+      </label>
+      <p class="seat-values"><strong data-seat></strong><br><span data-date></span><br><span>14:00–15:00</span></p>
+      <p class="notice" data-feedback role="status"></p>
     </div>
+    <footer class="seat-actions">
+      <button class="btn btn-primary" type="button" data-next></button>
+    </footer>
   </div>
 </template>
 <script>
@@ -317,10 +549,15 @@ const listScene = { title: '选座', chooseDate: true, action: '选择时段', n
 const scenes = {
   'screen-seat-list': listScene,
   'screen-seat-ready': { title: '确认预约', action: '确认预约', next: 'screen-seat-receipt' },
-  'screen-seat-failed': { title: '确认预约', feedback: '提交失败，请重试', action: '重试', next: 'screen-seat-receipt' },
-  'screen-seat-taken': { title: '确认预约', feedback: '时段已被占用', action: '重新选座', next: 'screen-seat-list' },
-  'screen-seat-receipt': { title: '预约凭证', feedback: '已预约' },
+  'screen-seat-failed': { title: '确认预约', tone: 'error', feedback: '提交失败，请重试', action: '重试', next: 'screen-seat-receipt' },
+  'screen-seat-taken': { title: '确认预约', tone: 'waiting', feedback: '时段已被占用', action: '重新选座', next: 'screen-seat-list' },
+  'screen-seat-receipt': { title: '预约凭证', feedback: '已预约', action: '到场须知', next: 'screen-seat-guide' },
+  'screen-seat-guide': { title: '到场须知', feedback: '开场前 15 分钟可签到', action: '我的预约', next: 'screen-check-in-record' },
   'screen-seat-long-name': { ...listScene, seat: '北区二层阅读区北侧靠窗长桌 06 号座位' },
+  'screen-check-in-record': { title: '我的预约', action: '查看签到', next: 'screen-check-in-ready' },
+  'screen-check-in-ready': { title: '到场签到', feedback: '可以签到', action: '签到', next: 'screen-check-in-done' },
+  'screen-check-in-early': { title: '到场签到', tone: 'waiting', feedback: '13:45 开放签到', action: '返回预约', next: 'screen-check-in-record' },
+  'screen-check-in-done': { title: '到场签到', feedback: '已签到' },
 };
 const gallery = document.getElementById('gallery');
 const experience = document.getElementById('experience');
@@ -328,14 +565,17 @@ const live = document.getElementById('live-seat');
 const device = document.getElementById('seat-device');
 const defaultDate = device.content.querySelector('[data-date-choice]').value;
 const directory = document.getElementById('board-directory');
-const outcome = document.getElementById('seat-outcome');
-const simulation = document.getElementById('simulate-outcome');
+const simulations = new Map([...experience.querySelectorAll('[data-simulates]')].map((label) => [
+  label.dataset.simulates,
+  label.querySelector('select'),
+]));
 const narrow = matchMedia('(max-width: 850px)');
 let entry, startScene, currentScene, scrollPosition, selectedDate;
 
 function renderSeat(sceneId, seat, date) {
   const scene = scenes[sceneId];
   const screen = device.content.firstElementChild.cloneNode(true);
+  screen.dataset.tone = scene.tone || '';
   screen.querySelector('[data-page-title]').textContent = scene.title;
   screen.querySelector('[data-seat]').textContent = seat;
   screen.querySelector('[data-date-control]').hidden = !scene.chooseDate;
@@ -348,7 +588,7 @@ function renderSeat(sceneId, seat, date) {
   const action = screen.querySelector('[data-next]');
   action.textContent = scene.action || '';
   action.dataset.next = scene.next || '';
-  action.hidden = !scene.next;
+  action.parentElement.hidden = !scene.next;
   return screen;
 }
 
@@ -358,14 +598,14 @@ function seatFor(sceneId) {
 
 function openScene(sceneId) {
   currentScene = sceneId;
-  simulation.hidden = sceneId !== 'screen-seat-ready';
+  for (const [start, select] of simulations) select.parentElement.hidden = start !== sceneId;
   live.replaceChildren(renderSeat(sceneId, seatFor(startScene), selectedDate));
   live.focus();
 }
 
 function resetScene() {
   selectedDate = defaultDate;
-  outcome.selectedIndex = 0;
+  for (const select of simulations.values()) select.selectedIndex = 0;
   openScene(startScene);
 }
 
@@ -384,7 +624,7 @@ gallery.addEventListener('click', (event) => {
 });
 live.addEventListener('click', (event) => {
   const next = event.target.closest('[data-next]')?.dataset.next;
-  if (next) openScene(currentScene === 'screen-seat-ready' ? outcome.value : next);
+  if (next) openScene(simulations.get(currentScene)?.value || next);
 });
 live.addEventListener('change', (event) => {
   if (!event.target.matches('[data-date-choice]')) return;

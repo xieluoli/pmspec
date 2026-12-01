@@ -19,7 +19,7 @@
 
 ## 经典 Apply 的流程分组
 
-显式调用 [pmspec-apply](../skills/pmspec-apply/SKILL.md) 后，从[分组模板](../skills/pmspec-apply/assets/template.html)起步。模板用虚构的座位预约串起选座、确认、成功和两种恢复路径。同页的三种确认状态并排，整组共用一块功能概览。可按[分组验证](../skills/pmspec-apply/references/prototype.md#分组验证)实测每张图的入口以及离线打开。
+显式调用 [pmspec-apply](../skills/pmspec-apply/SKILL.md) 后，从[分组模板](../skills/pmspec-apply/assets/template.html)起步。模板左侧用目录切换「预约座位」和「到场签到」，中间按步骤与同页状态排列手机画板，右侧每组共用一块功能概览。可从任一图进入体验，也可沿着预约凭证、到场须知和我的预约连续走到签到成功。按[分组验证](../skills/pmspec-apply/references/prototype.md#分组验证)检查入口和离线打开。
 
 ## 已有逐图概览的经典原型
 

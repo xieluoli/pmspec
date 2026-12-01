@@ -110,10 +110,15 @@ for (const path of [join(applyRoot, 'assets/example.html'), classicTemplate, art
   const overview = panels.map(match => match[1].replace(/<[^>]*>/g, '')).join('\n');
   checkSampleNotes(overview, path);
   if (path === classicTemplate) {
-    assert.equal(panels.length, 1, '经典分组模板的预约流程共用一块功能概览');
-    const boards = [...html.matchAll(/<article\b[^>]*\bid="([^"]+)"[^>]*\bdata-board\b/g)];
-    assert(boards.length > 1, '经典起步模板展示一个多图流程');
-    for (const [, id] of boards) assert(html.includes(`<a href="#${id}">`), `画板缺少目录入口：${id}`);
+    const groups = [...html.matchAll(/<section\b[^>]*\bclass="proto-group"[^>]*>[\s\S]*?<\/section>/g)];
+    assert(groups.length >= 2, '经典分组模板可对照多个流程组');
+    assert.equal(panels.length, groups.length, '每组配对应的共用功能概览');
+    for (const [group] of groups) {
+      assert.equal([...group.matchAll(/<aside\b[^>]*\bclass="prd-panel"/g)].length, 1, '组内只展示一块功能概览');
+      const boards = [...group.matchAll(/<article\b[^>]*\bid="([^"]+)"[^>]*\bdata-board\b/g)];
+      assert(boards.length > 1, '样例组展示多个画板');
+      for (const [, id] of boards) assert(html.includes(`<a href="#${id}">`), `画板缺少目录入口：${id}`);
+    }
     for (const [, source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
       const syntax = spawnSync(process.execPath, ['--check'], { input: source, encoding: 'utf8' });
       assert.equal(syntax.status, 0, syntax.stderr);
