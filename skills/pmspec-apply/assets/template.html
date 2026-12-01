@@ -146,26 +146,273 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 <!-- @pmspec:runtime:end -->
+<style>
+.proto-group, #seat-overview { scroll-margin-top: 24px; }
+.group-heading, .board-heading, .experience-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.group-heading h2, .board-heading h3, .board-heading h4 { margin: 0; }
+.board-heading h3, .board-heading h4 { font-size: 14px; font-weight: 500; }
+.group-layout, .review-row { display: grid; align-items: start; gap: 16px; }
+.group-layout { grid-template-columns: minmax(0, 1fr); }
+.review-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.group-boards .proto-stack { min-width: 0; margin-bottom: 24px; }
+.review-entry, .group-heading a, #board-directory a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.review-entry { padding: 0 2px; background: none; border: 0; }
+#board-directory a { margin-top: 0; }
+#board-directory ul { margin: 0; padding-inline-start: 20px; }
+.proto-group summary, #board-directory summary { padding-block: 10px; min-height: 44px; cursor: pointer; }
+.seat-device { height: auto; }
+.seat-device .app-main { padding: 16px; }
+.seat-device .card { padding: 12px; }
+.seat-device [data-date-control] { display: block; margin-bottom: 12px; }
+.seat-device .notice { margin-bottom: 12px; }
+.seat-device h2 { font-size: 17px; }
+#experience { max-width: 34rem; margin: auto; }
+.experience-tools { justify-content: flex-start; }
+.experience-tools label { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (min-width: 1180px) {
+  .group-layout:has(> .prd-panel) { grid-template-columns: minmax(0, 1fr) minmax(14rem, 24%); }
+  .group-layout > .prd-panel { position: sticky; top: 24px; max-height: calc(100dvh - 48px); }
+}
+@media (max-width: 560px) {
+  .review-row { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
 </head>
 <body>
-<header class="page-head"><h1>项目列表</h1><p class="muted">起步示例。制作原型时按已批准的提案替换。</p></header>
-<div class="proto-layout">
-<nav class="toc-sidebar" aria-label="页面索引"><strong>页面索引</strong><a href="#screen-home">01 · 项目列表</a></nav>
-<main class="sections-col">
-<section class="proto-stack" id="screen-home" aria-labelledby="heading-home">
-<h2 class="section-label" id="heading-home">01 · 项目列表</h2>
-<div class="proto-with-prd">
-<div class="app-window">
-  <div class="app-bar"><strong>工作台</strong></div>
-  <div class="app-body"><div class="app-main">
-    <h2>我的项目</h2>
-    <div class="card empty"><h3>还没有项目</h3></div>
-  </div></div>
+<header class="page-head">
+  <h1>自习座位 App</h1>
+  <p class="muted">虚构样例，预约结果在本地模拟。</p>
+</header>
+<div class="proto-layout" id="gallery">
+  <nav class="toc-sidebar" aria-label="画板目录">
+    <details id="board-directory" open>
+      <summary>画板目录</summary>
+      <a href="#reserve-seat">预约座位</a>
+      <ul>
+        <li><a href="#screen-seat-list">选座</a></li>
+        <li><a href="#screen-seat-ready">确认预约 · 待确认</a></li>
+        <li><a href="#screen-seat-failed">确认预约 · 提交失败</a></li>
+        <li><a href="#screen-seat-taken">确认预约 · 时段已占用</a></li>
+        <li><a href="#screen-seat-receipt">预约凭证</a></li>
+        <li><a href="#screen-seat-long-name">选座 · 较长座位名</a></li>
+      </ul>
+    </details>
+  </nav>
+  <main class="sections-col">
+    <section class="proto-group" id="reserve-seat" aria-labelledby="reserve-seat-title">
+      <header class="group-heading">
+        <h2 id="reserve-seat-title">预约座位</h2>
+        <a href="#seat-overview">功能概览</a>
+      </header>
+      <div class="group-layout">
+        <div class="group-boards">
+          <article class="proto-stack" id="screen-seat-list" data-board tabindex="-1" aria-labelledby="seat-list-title">
+            <header class="board-heading">
+              <h3 id="seat-list-title">选座</h3>
+              <button class="review-entry" type="button" aria-label="进入体验 选座">进入体验</button>
+            </header>
+            <div data-preview inert></div>
+          </article>
+          <h3 id="seat-confirm-title">确认预约</h3>
+          <div class="review-row" role="group" aria-labelledby="seat-confirm-title">
+            <article class="proto-stack" id="screen-seat-ready" data-board tabindex="-1" aria-labelledby="seat-ready-title">
+              <header class="board-heading">
+                <h4 id="seat-ready-title">待确认</h4>
+                <button class="review-entry" type="button" aria-label="进入体验 确认预约 待确认">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+            <article class="proto-stack" id="screen-seat-failed" data-board tabindex="-1" aria-labelledby="seat-failed-title">
+              <header class="board-heading">
+                <h4 id="seat-failed-title">提交失败</h4>
+                <button class="review-entry" type="button" aria-label="进入体验 确认预约 提交失败">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+            <article class="proto-stack" id="screen-seat-taken" data-board tabindex="-1" aria-labelledby="seat-taken-title">
+              <header class="board-heading">
+                <h4 id="seat-taken-title">时段已占用</h4>
+                <button class="review-entry" type="button" aria-label="进入体验 确认预约 时段已占用">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+          </div>
+          <article class="proto-stack" id="screen-seat-receipt" data-board tabindex="-1" aria-labelledby="seat-receipt-title">
+            <header class="board-heading">
+              <h3 id="seat-receipt-title">预约凭证</h3>
+              <button class="review-entry" type="button" aria-label="进入体验 预约凭证">进入体验</button>
+            </header>
+            <div data-preview inert></div>
+          </article>
+          <details>
+            <summary>其他状态（1）</summary>
+            <article class="proto-stack" id="screen-seat-long-name" data-board tabindex="-1" aria-labelledby="seat-long-name-title">
+              <header class="board-heading">
+                <h3 id="seat-long-name-title">较长座位名</h3>
+                <button class="review-entry" type="button" aria-label="进入体验 选座 较长座位名">进入体验</button>
+              </header>
+              <div data-preview inert></div>
+            </article>
+          </details>
+        </div>
+        <aside class="prd-panel" id="seat-overview" tabindex="-1" aria-labelledby="seat-overview-title">
+          <h3 id="seat-overview-title">功能概览</h3>
+          <ul>
+            <li><strong>确认预约</strong><br>提交成功后显示预约凭证。提交失败保留座位与时段，可在原页重试。若时段已被占用，显示「重新选座」，返回列表时保留所选日期。</li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+  </main>
 </div>
-<aside class="prd-panel" aria-label="01 功能概览">
-  <h3>功能概览</h3>
-  <ul><li><strong>项目列表</strong><br>没有项目时，显示「还没有项目」。</li></ul>
-</aside>
-</div></section>
-</main></div>
-</body></html>
+<section id="experience" aria-label="预约座位体验" hidden>
+  <div class="experience-tools">
+    <button class="btn" type="button" id="return-to-board">返回画板</button>
+    <button class="btn" type="button" id="reset-scene">重置场景</button>
+    <label id="simulate-outcome">模拟提交结果
+      <select id="seat-outcome">
+        <option value="screen-seat-receipt">成功</option>
+        <option value="screen-seat-failed">提交失败</option>
+        <option value="screen-seat-taken">时段已占用</option>
+      </select>
+    </label>
+  </div>
+  <div id="live-seat" tabindex="-1"></div>
+</section>
+<template id="seat-device">
+  <div class="app-window seat-device">
+    <div class="app-bar"><strong>自习座位</strong></div>
+    <div class="app-main">
+      <h2 data-page-title></h2>
+      <div class="card">
+        <label data-date-control>预约日期
+          <select data-date-choice>
+            <option value="dec-11">12 月 11 日</option>
+            <option value="dec-12">12 月 12 日</option>
+          </select>
+        </label>
+        <p><strong data-seat></strong><br><span data-date></span> · 14:00–15:00</p>
+        <p class="notice" data-feedback role="status"></p>
+        <button class="btn btn-primary" type="button" data-next></button>
+      </div>
+    </div>
+  </div>
+</template>
+<script>
+const listScene = { title: '选座', chooseDate: true, action: '选择时段', next: 'screen-seat-ready' };
+const scenes = {
+  'screen-seat-list': listScene,
+  'screen-seat-ready': { title: '确认预约', action: '确认预约', next: 'screen-seat-receipt' },
+  'screen-seat-failed': { title: '确认预约', feedback: '提交失败，请重试', action: '重试', next: 'screen-seat-receipt' },
+  'screen-seat-taken': { title: '确认预约', feedback: '时段已被占用', action: '重新选座', next: 'screen-seat-list' },
+  'screen-seat-receipt': { title: '预约凭证', feedback: '已预约' },
+  'screen-seat-long-name': { ...listScene, seat: '北区二层阅读区北侧靠窗长桌 06 号座位' },
+};
+const gallery = document.getElementById('gallery');
+const experience = document.getElementById('experience');
+const live = document.getElementById('live-seat');
+const device = document.getElementById('seat-device');
+const defaultDate = device.content.querySelector('[data-date-choice]').value;
+const directory = document.getElementById('board-directory');
+const outcome = document.getElementById('seat-outcome');
+const simulation = document.getElementById('simulate-outcome');
+const narrow = matchMedia('(max-width: 850px)');
+let entry, startScene, currentScene, scrollPosition, selectedDate;
+
+function renderSeat(sceneId, seat, date) {
+  const scene = scenes[sceneId];
+  const screen = device.content.firstElementChild.cloneNode(true);
+  screen.querySelector('[data-page-title]').textContent = scene.title;
+  screen.querySelector('[data-seat]').textContent = seat;
+  screen.querySelector('[data-date-control]').hidden = !scene.chooseDate;
+  const dateChoice = screen.querySelector('[data-date-choice]');
+  dateChoice.value = date;
+  screen.querySelector('[data-date]').textContent = dateChoice.selectedOptions[0].textContent;
+  const feedback = screen.querySelector('[data-feedback]');
+  feedback.textContent = scene.feedback || '';
+  feedback.hidden = !scene.feedback;
+  const action = screen.querySelector('[data-next]');
+  action.textContent = scene.action || '';
+  action.dataset.next = scene.next || '';
+  action.hidden = !scene.next;
+  return screen;
+}
+
+function seatFor(sceneId) {
+  return scenes[sceneId].seat || '北区 06 号';
+}
+
+function openScene(sceneId) {
+  currentScene = sceneId;
+  simulation.hidden = sceneId !== 'screen-seat-ready';
+  live.replaceChildren(renderSeat(sceneId, seatFor(startScene), selectedDate));
+  live.focus();
+}
+
+function resetScene() {
+  selectedDate = defaultDate;
+  outcome.selectedIndex = 0;
+  openScene(startScene);
+}
+
+gallery.querySelectorAll('[data-board]').forEach((board) => {
+  board.querySelector('[data-preview]').append(renderSeat(board.id, seatFor(board.id), defaultDate));
+});
+gallery.addEventListener('click', (event) => {
+  const button = event.target.closest('.review-entry');
+  if (!button) return;
+  entry = button;
+  startScene = button.closest('[data-board]').id;
+  scrollPosition = window.scrollY;
+  gallery.hidden = true;
+  experience.hidden = false;
+  resetScene();
+});
+live.addEventListener('click', (event) => {
+  const next = event.target.closest('[data-next]')?.dataset.next;
+  if (next) openScene(currentScene === 'screen-seat-ready' ? outcome.value : next);
+});
+live.addEventListener('change', (event) => {
+  if (!event.target.matches('[data-date-choice]')) return;
+  selectedDate = event.target.value;
+  live.querySelector('[data-date]').textContent = event.target.selectedOptions[0].textContent;
+});
+document.getElementById('reset-scene').addEventListener('click', resetScene);
+document.getElementById('return-to-board').addEventListener('click', () => {
+  experience.hidden = true;
+  gallery.hidden = false;
+  entry.focus({ preventScroll: true });
+  window.scrollTo({ top: scrollPosition, behavior: 'instant' });
+});
+
+function revealFoldedBoard() {
+  const board = document.getElementById(location.hash.slice(1));
+  const fold = board?.closest('details');
+  if (!fold || fold.open) return;
+  fold.open = true;
+  requestAnimationFrame(() => board.scrollIntoView());
+}
+
+directory.open = !narrow.matches;
+directory.addEventListener('click', (event) => {
+  if (narrow.matches && event.target.closest('a')) directory.open = false;
+});
+window.addEventListener('hashchange', revealFoldedBoard);
+revealFoldedBoard();
+</script>
+</body>
+</html>

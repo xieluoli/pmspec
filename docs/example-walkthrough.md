@@ -17,9 +17,13 @@
 - 悬停「填写条目信息」中的「保存」，核对创建成功后的去向和列表变化。分别悬停空列表、失败提示和加载提示，比较各自的规则。手机开启点读后可查看同一条旁注。
 - 从加载失败进入体验，点击「重试」看恢复。使用「重置场景」再次验证同一状态，完成后返回原画板。
 
-## 已有经典原型
+## 经典 Apply 的流程分组
 
-[经典示例](../skills/pmspec-apply/assets/example.html)演示简化项目创建，通过 [pmspec-apply](../skills/pmspec-apply/SKILL.md) 显式使用。下列步骤适用于经典版。
+显式调用 [pmspec-apply](../skills/pmspec-apply/SKILL.md) 后，从[分组模板](../skills/pmspec-apply/assets/template.html)起步。模板用虚构的座位预约串起选座、确认、成功和两种恢复路径。同页的三种确认状态并排，整组共用一块功能概览。可按[分组验证](../skills/pmspec-apply/references/prototype.md#分组验证)实测每张图的入口以及离线打开。
+
+## 已有逐图概览的经典原型
+
+[存量经典示例](../skills/pmspec-apply/assets/example.html)演示简化项目创建。下列步骤适用于这个逐图概览的示例。
 
 ### 经典交互契约
 
