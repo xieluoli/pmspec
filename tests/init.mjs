@@ -10,7 +10,9 @@ import { spawnSync } from 'node:child_process';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'skills/pmspec-init/scripts/install.mjs');
 const temporary = await mkdtemp(join(await realpath(tmpdir()), 'pmspec-init-'));
-const run = (workspace, host, ...extra) => spawnSync(process.execPath, [script, '--host', host, '--workspace', workspace, ...extra], { encoding: 'utf8' });
+const runFrom = (source, workspace, host, ...extra) => spawnSync(process.execPath,
+  [source, '--host', host, '--workspace', workspace, ...extra], { encoding: 'utf8' });
+const run = (workspace, host, ...extra) => runFrom(script, workspace, host, ...extra);
 try {
   for (const host of ['claude', 'codex']) {
     const workspace = join(temporary, host);
@@ -131,6 +133,57 @@ try {
     assert(JSON.parse(conflict.stdout).differences.conflicts.some(({ path }) => path.endsWith(xxieName)));
     assert((await readFile(join(skillRoot, 'pmspec-explore/SKILL.md'))).equals(original));
   }
+  for (const host of ['claude', 'codex']) {
+    const workspace = join(temporary, host + '-role-aliases');
+    const config = host === 'claude' ? '.claude' : '.codex';
+    const extension = host === 'claude' ? '.md' : '.toml';
+    const agentDir = join(workspace, config, 'agents');
+    const aliasPaths = host === 'claude'
+      ? ['nested/project-lead.md', 'custom-reviewer.md']
+      : ['project-lead.toml', 'custom-reviewer.toml'];
+    const definitions = host === 'claude' ? [
+      '---\r\n!!str "\\x6eame": # project lead\r\n  \'xxie\'\r\ndescription: Local role\r\ntools: Read\r\n---\r\nLocal role',
+      '---\nname: >-\n  prototype-review\ndescription: Local reviewer\ntools: Read\n---\nLocal role',
+    ] : [
+      'developer_instructions = \'\'\'\na synthetic instruction\nname = "ignored"\n\'\'\'\n"\\u006eame" = \'xxie\' # project lead\n',
+      '\'name\' = "prototype-review" # project reviewer\n',
+    ];
+    for (const [index, alias] of aliasPaths.entries()) {
+      const path = join(agentDir, alias);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, definitions[index]);
+    }
+    const unrelated = host === 'claude'
+      ? '---\nname: XXIE\ndescription: Distinct role\n---\n---\nname: xxie\n---\nIllustrative body'
+      : 'name = "XXIE"\ndeveloper_instructions = \'\'\'\nname = "xxie"\n\'\'\'\n';
+    const unrelatedPath = join(agentDir, 'different-role' + extension);
+    await writeFile(unrelatedPath, unrelated);
+    const reference = join(workspace, 'notes.md');
+    await writeFile(reference, 'a project note');
+    const linkPath = join(agentDir, host === 'claude' ? 'reference.txt' : 'reference.md');
+    await symlink(reference, linkPath);
+
+    for (const flags of [['--check'], []]) {
+      const result = run(workspace, host, ...flags);
+      assert.equal(result.status, 1, result.stderr);
+      const aliases = JSON.parse(result.stdout).differences.conflicts;
+      assert.deepEqual(aliases.map(({ path }) => path).sort(),
+        aliasPaths.map(path => config + '/agents/' + path).sort());
+      for (const name of ['xxie', 'prototype-review']) {
+        await assert.rejects(access(join(agentDir, name + extension)), { code: 'ENOENT' });
+      }
+      await assert.rejects(access(join(workspace, 'pmspec')), { code: 'ENOENT' });
+    }
+    for (const [index, alias] of aliasPaths.entries()) {
+      const path = join(agentDir, alias);
+      assert.equal(await readFile(path, 'utf8'), definitions[index], '已有声明和限制保持原样');
+      await rm(path);
+    }
+    const withoutAliases = run(workspace, host);
+    assert.equal(withoutAliases.status, 0, withoutAliases.stderr);
+    assert.equal(await readFile(unrelatedPath, 'utf8'), unrelated, '忽略其他角色名和指令正文');
+    assert.equal(await readFile(linkPath, 'utf8'), 'a project note', '不拦截无关资料的叶节点链接');
+  }
   const partial = join(temporary, 'partial');
   await mkdir(join(partial, '.claude/skills/pmspec-review'), { recursive: true });
   await writeFile(join(partial, '.claude/skills/pmspec-review/SKILL.md'), 'custom skill');
@@ -155,6 +208,15 @@ try {
   assert.equal(lockedInstall.status, 1, lockedInstall.stderr);
   assert.match(lockedInstall.stderr, /已有升级锁/);
   assert.deepEqual(await readdir(locked), [lockName], '共享锁阻止并行部署');
+  const interrupted = join(temporary, 'interrupted');
+  const interruptedJournal = 'pmspec/.pmspec-update-codex.journal';
+  await mkdir(join(interrupted, interruptedJournal), { recursive: true });
+  for (const flags of [['--check'], []]) {
+    const result = run(interrupted, 'codex', ...flags);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(JSON.parse(result.stdout).differences.conflicts[0].path, interruptedJournal);
+    await assert.rejects(access(join(interrupted, '.agents')), { code: 'ENOENT' });
+  }
   const extra = join(temporary, 'extra');
   await mkdir(join(extra, '.agents/skills'), { recursive: true });
   await cp(join(root, 'skills/pmspec-init'), join(extra, '.agents/skills/pmspec-init'), { recursive: true });
@@ -203,6 +265,8 @@ try {
       .map((name) => `pmspec-apply/scripts/${name}`),
     'pmspec-apply/references/delivery.md',
     'pmspec-update/SKILL.md',
+    'pmspec-update/scripts/plan.mjs',
+    'pmspec-update/scripts/transaction.mjs',
     'pmspec-update/scripts/update.mjs',
   ];
   // 同一完整来源部署两种宿主时，任意必需支持文件缺失都必须写前拒绝。
@@ -221,9 +285,47 @@ try {
     }
     await writeFile(source, original);
   }
+  const alternateInit = join(sourceSnapshot, 'skills/pmspec-init/scripts/install.mjs');
+  for (const host of ['claude', 'codex']) {
+    const workspace = join(temporary, host + '-managed-repair');
+    await mkdir(workspace);
+    const first = run(workspace, host);
+    assert.equal(first.status, 0, first.stderr);
+    const manifest = JSON.parse(first.stdout).manifest;
+    const previousManifest = await readFile(manifest, 'utf8');
+    const skill = 'pmspec-explore/SKILL.md';
+    const skillDir = host === 'claude' ? '.claude/skills' : '.agents/skills';
+    const target = join(workspace, skillDir, skill);
+    const alternate = join(sourceSnapshot, 'skills', skill);
+    const previous = await readFile(target, 'utf8');
+    await rm(target);
+    await writeFile(alternate, previous + '\n异版内容\n');
+    for (const flags of [['--check'], []]) {
+      const rejected = runFrom(alternateInit, workspace, host, ...flags);
+      assert.equal(rejected.status, 1, rejected.stderr);
+      assert.deepEqual(JSON.parse(rejected.stdout).differences.conflicts.map(({ path }) => path), [skillDir + '/' + skill]);
+      await assert.rejects(access(target), { code: 'ENOENT' });
+      assert.equal(await readFile(manifest, 'utf8'), previousManifest);
+    }
+    await writeFile(alternate, previous);
+    const repaired = runFrom(alternateInit, workspace, host);
+    assert.equal(repaired.status, 0, repaired.stderr);
+    assert.equal(await readFile(target, 'utf8'), previous);
+    assert.equal(await readFile(manifest, 'utf8'), previousManifest);
+
+    const newFile = 'pmspec-explore/references/new-notes.md';
+    const upstream = join(sourceSnapshot, 'skills', newFile);
+    await writeFile(upstream, '# 新增资源');
+    const rejected = runFrom(alternateInit, workspace, host);
+    assert.equal(rejected.status, 1, rejected.stderr);
+    assert.deepEqual(JSON.parse(rejected.stdout).differences.conflicts.map(({ path }) => path), [skillDir + '/' + newFile]);
+    await assert.rejects(access(join(workspace, skillDir, newFile)), { code: 'ENOENT' });
+    assert.equal(await readFile(manifest, 'utf8'), previousManifest);
+    await rm(upstream);
+  }
   assert.notEqual(run(temporary, 'unknown').status, 0);
   assert.notEqual(run(join(temporary, 'does-not-exist'), 'claude').status, 0);
-  console.info('通过：Claude Code/Codex 七技能、xxie 与独立审核部署、安装清单、无写预检、幂等、自检、配置保留、冲突保护、额外文件/符号链接/缺来源/错误参数拒绝');
+  console.info('通过：双宿主安装、角色声明冲突、同版本补缺、异版写入拒绝、事务隔离、只读预检及项目保留');
 } finally {
   await rm(temporary, { recursive: true });
 }

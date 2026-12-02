@@ -36,4 +36,8 @@ node /path/to/source/skills/pmspec-init/scripts/install.mjs --host claude --work
 
 没有 `pmspec-update` 的旧项目，可从可信新版来源运行更新脚本。能核验原安装来源时，以相应旧版快照作为迁移基线。离线升级或回退时使用已核验的目标版本。具体命令与迁移边界见[更新技能](../skills/pmspec-update/SKILL.md)。升级后复核宿主发现和实际调用。
 
+更新中断时先运行预检确认状态。存在待恢复事务时，用可信来源中的 `update.mjs --host <宿主> --workspace <需求仓> --recover` 离线处理，再重新预检。恢复发现中断后的本地改动时会停在冲突处，并保留文件和恢复记录供核对。
+
+预检会检查受管文件与目录的转换并保留项目内容。在大小写不敏感的文件系统上，同一条路径的不同拼写可能指向同一个文件。出现这种冲突时保留当前安装，可通过不冲突的中间名称分次更新。
+
 已有原型按具体需求维护。经典原型的公共资产回填方法见[原型结构](../skills/pmspec-apply/references/prototype.md)。

@@ -1,5 +1,6 @@
 import { link, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
+import { findAgentNameConflicts } from '../../pmspec-init/scripts/inventory.mjs';
 
 const usage = '用法：node prepare-module-agents.mjs --host claude|codex --workspace <项目目录> --module <模块标识> <模块名> [--module ...] [--check]';
 const args = process.argv.slice(2);
@@ -65,10 +66,17 @@ async function inspect({ target, content }) {
   return 'present';
 }
 
-const agents = await Promise.all([...options.modules].map(async ([id, label]) => {
+const plannedAgents = [...options.modules].map(([id, label]) => {
   const name = `pmspec-module-${id}`;
   const target = join(agentDirectory, `${name}.${codex ? 'toml' : 'md'}`);
-  const entry = { name, target, content: definition(name, id, label) };
+  const file = relative(workspace, target).split(sep).join('/');
+  return { name, target, file, content: definition(name, id, label) };
+});
+const conflicts = await findAgentNameConflicts(workspace, options.host, plannedAgents.map(({ file }) => file));
+const conflictsByTarget = new Map(conflicts.map(conflict => [conflict.target, conflict]));
+const agents = await Promise.all(plannedAgents.map(async entry => {
+  const conflict = conflictsByTarget.get(entry.file);
+  if (conflict) return { ...entry, state: 'conflict', conflictsWith: conflict.path };
   return { ...entry, state: await inspect(entry) };
 }));
 
@@ -107,5 +115,5 @@ console.info(JSON.stringify({
   host: options.host,
   workspace,
   check: Boolean(options.check),
-  agents: agents.map(({ name, target, state }) => ({ name, file: relative(workspace, target), state })),
+  agents: agents.map(({ name, file, state, conflictsWith }) => ({ name, file, state, conflictsWith })),
 }, null, 2));

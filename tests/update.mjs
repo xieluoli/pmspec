@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { access, chmod, cp, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -28,9 +30,13 @@ async function snapshot(name, mutate) {
   return { directory, revision: git(directory, 'rev-parse', 'HEAD') };
 }
 
-function update(script, workspace, host, { directory }, ...flags) {
+function argsFor(script, workspace, host, source, ...flags) {
+  return [script, '--host', host, '--workspace', workspace, ...(source ? ['--source', source.directory] : []), ...flags];
+}
+
+function update(script, workspace, host, source, ...flags) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [
-    script, '--host', host, '--workspace', workspace, '--source', directory, ...flags,
+    ...argsFor(script, workspace, host, source, ...flags),
   ], { encoding: 'utf8' });
   return { status, stderr, report: stdout ? JSON.parse(stdout) : null };
 }
@@ -43,14 +49,20 @@ async function write(path, content) {
 try {
   const skill = 'pmspec-explore/SKILL.md';
   const obsolete = 'pmspec-explore/references/old-example/example.md';
+  const toDirectory = 'pmspec-explore/references/from-file';
+  const toFile = 'pmspec-explore/references/from-folder';
   const text = await readFile(join(root, 'skills', skill), 'utf8');
   const changed = text + '\n新版已提交的版本说明。\n';
   const previous = await snapshot('previous', async directory => {
     await write(join(directory, 'skills', obsolete), '# 旧版示例\n');
+    await write(join(directory, 'skills', toDirectory), '原始文件\n');
+    await write(join(directory, 'skills', toFile, 'subdirectory', 'previous.md'), '原始目录内容\n');
   });
   const next = await snapshot('next', async directory => {
     await write(join(directory, 'skills', skill), changed);
     await write(join(directory, 'skills/pmspec-example/SKILL.md'), '# 新增示例技能\n');
+    await write(join(directory, 'skills', toFile), '新版文件\n');
+    await write(join(directory, 'skills', toDirectory, 'next.md'), '新版目录内容\n');
   });
   // The local checkout is a transfer source. Its uncommitted files are not published.
   await write(join(next.directory, 'skills', skill), '# 本地草稿\n');
@@ -66,6 +78,8 @@ try {
     const installedSkill = join(workspace, skillRoot, skill);
     const installedObsolete = join(workspace, skillRoot, obsolete);
     const installedExample = join(workspace, skillRoot, 'pmspec-example/SKILL.md');
+    const installedToFile = join(workspace, skillRoot, toFile);
+    const installedToDirectory = join(workspace, skillRoot, toDirectory);
     const manifest = join(workspace, `pmspec/.pmspec-install-${host}.json`);
     await write(projectAgent, '项目定制角色\n');
     const planned = update(newScript, workspace, host, previous, '--check');
@@ -100,11 +114,23 @@ try {
     const mismatched = update(installedScript, workspace, host, next, '--revision', previous.revision);
     assert.equal(mismatched.status, 1);
     assert.match(mismatched.stderr, /来源提交已变化/);
+    const projectAddition = join(installedToFile, 'subdirectory', 'local.md');
+    await write(projectAddition, '项目目录内容\n');
+    const blockedTopology = update(installedScript, workspace, host, next);
+    assert.equal(blockedTopology.status, 1);
+    assert(blockedTopology.report.conflicts.some(({ reason }) => /项目内容/u.test(reason)));
+    assert.equal(await readFile(projectAddition, 'utf8'), '项目目录内容\n');
+    assert.equal(await readFile(installedToDirectory, 'utf8'), '原始文件\n');
+    await unlink(projectAddition);
+    await chmod(installedSkill, 0o600);
     const upgrade = update(installedScript, workspace, host, next, '--revision', next.revision);
     assert.equal(upgrade.status, 0, upgrade.stderr);
     assert.equal(upgrade.report.previousRevision, previous.revision);
     assert.equal(upgrade.report.revision, next.revision);
     assert.equal(await readFile(installedSkill, 'utf8'), changed);
+    assert.equal((await stat(installedSkill)).mode & 0o777, 0o600);
+    assert.equal(await readFile(installedToFile, 'utf8'), '新版文件\n');
+    assert.equal(await readFile(join(installedToDirectory, 'next.md'), 'utf8'), '新版目录内容\n');
     assert.equal(await readFile(projectAgent, 'utf8'), '项目定制角色\n');
     assert.equal(await readFile(installedExample, 'utf8'), '# 新增示例技能\n');
     await assert.rejects(access(installedObsolete), { code: 'ENOENT' });
@@ -117,6 +143,9 @@ try {
     const rolledBack = update(installedScript, workspace, host, previous, '--revision', previous.revision);
     assert.equal(rolledBack.status, 0, rolledBack.stderr);
     assert.equal(await readFile(installedSkill, 'utf8'), text);
+    assert.equal((await stat(installedSkill)).mode & 0o777, 0o600);
+    assert.equal(await readFile(installedToDirectory, 'utf8'), '原始文件\n');
+    assert.equal(await readFile(join(installedToFile, 'subdirectory', 'previous.md'), 'utf8'), '原始目录内容\n');
     assert.equal(await readFile(installedObsolete, 'utf8'), '# 旧版示例\n');
     assert.equal(await readFile(projectAgent, 'utf8'), '项目定制角色\n');
     await assert.rejects(access(installedExample), { code: 'ENOENT' });
@@ -125,8 +154,13 @@ try {
   }
 
   const legacyText = '# 受信的旧提案入口\n';
+  const legacyPartial = 'pmspec-review/references/old-rule.md';
+  const legacyUninstalled = 'pmspec-review/references/not-installed.md';
   const legacy = await snapshot('legacy', async directory => {
     await write(join(directory, 'skills/pmspec-propose/SKILL.md'), legacyText);
+    await write(join(directory, 'skills', legacyPartial), '保留旧项目已装资料\n');
+    await write(join(directory, 'skills', legacyUninstalled), '未安装旧项目资料\n');
+    await rm(join(directory, 'skills/pmspec-apply-artifacts'), { recursive: true });
     await rm(join(directory, 'skills/pmspec-update'), { recursive: true });
     await rm(join(directory, 'skills/pmspec-init/agents/xxie.md'));
     await rm(join(directory, 'skills/pmspec-init/agents/xxie.toml'));
@@ -136,7 +170,10 @@ try {
   });
   const legacyWorkspace = join(temporary, 'legacy-workspace');
   const legacyTarget = join(legacyWorkspace, '.agents/skills/pmspec-propose/SKILL.md');
+  const legacyPartialTarget = join(legacyWorkspace, '.agents/skills', legacyPartial);
   await write(legacyTarget, legacyText);
+  await write(legacyPartialTarget, '保留旧项目已装资料\n');
+  await chmod(legacyPartialTarget, 0o600);
   const unmanaged = update(newScript, legacyWorkspace, 'codex', next, '--check');
   assert.equal(unmanaged.status, 1);
   assert.equal(unmanaged.report.conflicts[0].path, '.agents/skills/pmspec-propose/SKILL.md');
@@ -147,6 +184,10 @@ try {
   const legacyRollback = update(newScript, legacyWorkspace, 'codex', legacy, '--revision', legacy.revision);
   assert.equal(legacyRollback.status, 0, legacyRollback.stderr);
   assert.equal(await readFile(legacyTarget, 'utf8'), legacyText);
+  assert.equal(await readFile(legacyPartialTarget, 'utf8'), '保留旧项目已装资料\n');
+  assert.equal((await stat(legacyPartialTarget)).mode & 0o777, 0o600);
+  await assert.rejects(access(join(legacyWorkspace, '.agents/skills', legacyUninstalled)), { code: 'ENOENT' });
+  await assert.rejects(access(join(legacyWorkspace, '.agents/skills/pmspec-review/SKILL.md')), { code: 'ENOENT' });
   await assert.rejects(access(join(legacyWorkspace, '.agents/skills/pmspec-update')), { code: 'ENOENT' });
   await assert.rejects(access(join(legacyWorkspace, '.codex/agents/xxie.toml')), { code: 'ENOENT' });
   const afterLegacy = update(newScript, legacyWorkspace, 'codex', next);
@@ -176,8 +217,152 @@ try {
   assert.equal(locked.status, 1);
   assert.match(locked.stderr, /已有升级锁/);
   await assert.rejects(access(join(lockedWorkspace, 'pmspec')), { code: 'ENOENT' });
+
+  for (const host of ['codex', 'claude']) {
+    const workspace = join(temporary, `${host}-alias`);
+    const aliasPath = host === 'codex' ? '.codex/agents/custom-lead.toml' : '.claude/agents/custom-lead.md';
+    const alias = host === 'codex' ? 'name = "xxie"\n' : '---\nname: xxie\ntools: Read\n---\n';
+    await write(join(workspace, aliasPath), alias);
+    const result = update(newScript, workspace, host, next);
+    assert.equal(result.status, 1);
+    assert(result.report.conflicts.some(({ path }) => path === aliasPath));
+    assert.equal(await readFile(join(workspace, aliasPath), 'utf8'), alias);
+    await assert.rejects(access(join(workspace, 'pmspec')), { code: 'ENOENT' });
+  }
+
+  const casePath = 'pmspec-explore/references';
+  const originalCase = await snapshot('case-before', async directory => {
+    await write(join(directory, 'skills', casePath, 'Guide.md'), '大小写变更前\n');
+  });
+  const changedCase = await snapshot('case-after', async directory => {
+    await write(join(directory, 'skills', casePath, 'guide.md'), '大小写变更前\n');
+  });
+  const casingWorkspace = join(temporary, 'casing-workspace');
+  await mkdir(casingWorkspace);
+  const preparedCase = update(newScript, casingWorkspace, 'codex', originalCase);
+  assert.equal(preparedCase.status, 0, preparedCase.stderr);
+  const caseRoot = join(casingWorkspace, '.agents/skills', casePath);
+  const alternateCase = join(caseRoot, 'guide.md');
+  const oldCase = join(caseRoot, 'Guide.md');
+  const insensitive = await access(alternateCase).then(() => true, () => false);
+  // A separate genuine entry and its project-owned link must survive regardless of casing behavior.
+  const localLink = join(caseRoot, 'project-copy.md');
+  await link(oldCase, localLink);
+  const changedCaseResult = update(newScript, casingWorkspace, 'codex', changedCase);
+  if (insensitive) {
+    assert.equal(changedCaseResult.status, 1);
+    assert(changedCaseResult.report.conflicts.some(({ reason }) => /解析为同一项/u.test(reason)));
+    assert.equal(await readFile(oldCase, 'utf8'), '大小写变更前\n');
+    const intermediate = join(caseRoot, 'rename-intermediate.md');
+    await rename(oldCase, intermediate);
+    await rename(intermediate, alternateCase);
+    const removedUpstream = update(newScript, casingWorkspace, 'codex', next);
+    assert.equal(removedUpstream.status, 1, '上游删除不能删除用户已经改名的文件');
+    assert(removedUpstream.report.conflicts.some(({ path, reason }) => path.endsWith('/Guide.md') && /解析为同一项/u.test(reason)));
+    assert((await readdir(caseRoot)).includes('guide.md'));
+    assert.equal(await readFile(alternateCase, 'utf8'), '大小写变更前\n');
+  } else {
+    assert.equal(changedCaseResult.status, 0, changedCaseResult.stderr);
+    await assert.rejects(access(oldCase), { code: 'ENOENT' });
+    assert.equal(await readFile(alternateCase, 'utf8'), '大小写变更前\n');
+  }
+  assert.equal(await readFile(localLink, 'utf8'), '大小写变更前\n');
+
+  const crash = join(temporary, 'crash-workspace');
+  await mkdir(crash);
+  const crashFixture = 'pmspec-explore/references/interruption-fixture';
+  const crashSnapshot = (name, content) => snapshot(name, async directory => {
+    const base = join(directory, 'skills', crashFixture);
+    await mkdir(base, { recursive: true });
+    await Promise.all(Array.from({ length: 220 }, (_, index) =>
+      writeFile(join(base, `${String(index).padStart(4, '0')}.md`), content)));
+  });
+  const oldCrash = await crashSnapshot('interruption-before', '中断前\n');
+  const newCrash = await crashSnapshot('interruption-after', '新版\n');
+  const installedCrash = update(newScript, crash, 'codex', oldCrash);
+  assert.equal(installedCrash.status, 0, installedCrash.stderr);
+  const first = join(crash, '.agents/skills', crashFixture, '0000.md');
+  const journal = join(crash, 'pmspec/.pmspec-update-codex.journal');
+  const crashManifest = join(crash, 'pmspec/.pmspec-install-codex.json');
+  await chmod(first, 0o600);
+  const child = spawn(process.execPath, argsFor(newScript, crash, 'codex', newCrash), { stdio: 'ignore' });
+  const exited = once(child, 'exit');
+  try {
+    const deadline = Date.now() + 10000;
+    for (; Date.now() < deadline && child.exitCode === null; await sleep(2)) {
+      if (await readFile(first, 'utf8') === '新版\n') {
+        child.kill('SIGTERM');
+        break;
+      }
+    }
+    assert.equal((await exited)[1], 'SIGTERM', '更新尚未完成时实际终止进程');
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }
+  assert.equal(await readFile(first, 'utf8'), '新版\n');
+  assert.equal(JSON.parse(await readFile(crashManifest, 'utf8')).revision, oldCrash.revision);
+  const progressFile = join(journal, 'progress.json');
+  const pendingProgress = await readFile(progressFile, 'utf8');
+  const missingSource = { directory: join(temporary, 'missing-source') };
+  const pendingCheck = update(newScript, crash, 'codex', missingSource, '--check');
+  assert.equal(pendingCheck.status, 1);
+  assert.match(pendingCheck.stderr, /未处理的升级记录.*--recover/u);
+  assert.equal(await readFile(progressFile, 'utf8'), pendingProgress, '预检不能替用户恢复');
+  if (insensitive) {
+    const renamed = join(dirname(first), '0000.MD');
+    const intermediate = join(dirname(first), 'rename-intermediate.md');
+    await rename(first, intermediate);
+    await rename(intermediate, renamed);
+    const protectedRename = update(newScript, crash, 'codex', null, '--recover');
+    assert.equal(protectedRename.status, 1, '恢复不能覆盖用户在中断后改名的文件');
+    assert.match(protectedRename.stderr, /解析为同一项/u);
+    assert((await readdir(dirname(first))).includes('0000.MD'));
+    assert.equal(await readFile(renamed, 'utf8'), '新版\n');
+    await rename(renamed, intermediate);
+    await rename(intermediate, first);
+  }
+  await write(first, '项目在中断后的改动\n');
+  const protectedEdit = update(newScript, crash, 'codex', null, '--recover');
+  assert.equal(protectedEdit.status, 1);
+  assert.match(protectedEdit.stderr, /项目路径发生变化/u);
+  assert.equal(await readFile(first, 'utf8'), '项目在中断后的改动\n');
+  await write(first, '新版\n');
+  const recovered = update(newScript, crash, 'codex', null, '--recover');
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.equal(recovered.report.recovered, true);
+  assert.equal(await readFile(first, 'utf8'), '中断前\n');
+  assert.equal((await stat(first)).mode & 0o777, 0o600);
+  await assert.rejects(access(journal), { code: 'ENOENT' });
+  const recoveryRetry = update(newScript, crash, 'codex', newCrash);
+  assert.equal(recoveryRetry.status, 0, recoveryRetry.stderr);
+  assert.equal(JSON.parse(await readFile(crashManifest, 'utf8')).revision, newCrash.revision);
+
+  // Simulate a downgrade interrupted after deleting the managed role but
+  // before recording progress. The user's new role must win during recovery.
+  const managedRole = '.codex/agents/xxie.toml';
+  const roleBackup = await readFile(join(crash, managedRole));
+  await unlink(join(crash, managedRole));
+  await write(join(journal, 'plan.json'), JSON.stringify({
+    schema: 1, host: 'codex', token: '6576a372-8981-43c2-9303-bac8833475f6',
+    entries: [{ path: managedRole, before: { kind: 'file', mode: 0o600, bytes: roleBackup.toString('base64') }, after: null }],
+  }));
+  await write(progressFile, JSON.stringify({ phase: 'forward', applied: 0 }));
+  const newRole = join(crash, '.codex/agents/new-project-role.toml');
+  await write(newRole, 'name = "xxie"\n');
+  const blockedRoleRestore = update(newScript, crash, 'codex', null, '--recover');
+  assert.equal(blockedRoleRestore.status, 1);
+  assert.match(blockedRoleRestore.stderr, /恢复角色.*冲突/u);
+  await assert.rejects(access(join(crash, managedRole)), { code: 'ENOENT' });
+  assert.equal(await readFile(newRole, 'utf8'), 'name = "xxie"\n');
+  await unlink(newRole);
+  const localRecoveryBeforeFetch = update(newScript, crash, 'codex', missingSource);
+  assert.equal(localRecoveryBeforeFetch.status, 1);
+  assert.match(localRecoveryBeforeFetch.stderr, /missing-source/u);
+  assert.deepEqual(await readFile(join(crash, managedRole)), roleBackup);
+  assert.equal((await stat(join(crash, managedRole))).mode & 0o777, 0o600);
+  await assert.rejects(access(journal), { code: 'ENOENT' });
 } finally {
   await rm(temporary, { recursive: true, force: true });
 }
 
-console.info('通过：双宿主升级预检、来源固定、冲突保护、旧版迁移、重复执行与回退');
+console.info('通过：双宿主升级预检、同名角色和项目定制保护、目录转换、权限保留、旧版迁移回退、进程中断恢复');

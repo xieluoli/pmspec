@@ -72,6 +72,20 @@ try {
     assert.equal(await readFile(customized, 'utf8'), '项目自定义角色');
     assert.equal(await readFile(proposal, 'utf8'), '# 已有提案');
     assert.equal(await readFile(prototype, 'utf8'), '<!doctype html><title>已有原型</title>');
+
+    const alias = join(agentDirectory, `workspace-owner.${extension}`);
+    const aliasedName = 'pmspec-module-seat-history';
+    const aliasDefinition = codex
+      ? `name = '${aliasedName}'\ndescription = '工作区角色'\n`
+      : `---\nname: '${aliasedName}'\ndescription: 工作区角色\ntools: Read\n---\n`;
+    await writeFile(alias, aliasDefinition);
+    const aliased = run(script, [...args, '--module', 'seat-history', '预约历史']);
+    assert.equal(aliased.status, 1, '模块生成不得覆盖文件名不同的同名工作区角色');
+    const [aliasConflict] = JSON.parse(aliased.stdout).agents;
+    assert.equal(aliasConflict.state, 'conflict');
+    assert.equal(aliasConflict.conflictsWith, `${config}/agents/workspace-owner.${extension}`);
+    assert.equal(await readFile(alias, 'utf8'), aliasDefinition);
+    await assert.rejects(access(join(agentDirectory, `${aliasedName}.${extension}`)), { code: 'ENOENT' });
   }
 
   const linked = join(temporary, 'linked');

@@ -1,11 +1,12 @@
-import { access, copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, link, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  acquireInstallLock, blockedDirectory, collectSkills, manifestRelative, packageRoots, parseManifest, skillNames, statIfPresent,
+  acquireInstallLock, blockedDirectory, collectSkills, findAgentNameConflicts, journalRelative, manifestRelative,
+  packageRoots, parseManifest, skillNames, statIfPresent,
 } from './inventory.mjs';
 
 const argumentsList = process.argv.slice(2);
@@ -25,7 +26,7 @@ if (!['claude', 'codex'].includes(options.host) || !options.workspace) {
 const workspace = resolve(options.workspace);
 const skillsRoot = fileURLToPath(new URL('../../', import.meta.url));
 const roots = packageRoots(skillsRoot, options.host);
-const managedFiles = await collectSkills(skillsRoot, options.host);
+await collectSkills(skillsRoot, options.host);
 const workspaceBlocker = await blockedDirectory(workspace);
 if (workspaceBlocker) throw new Error(`${workspaceBlocker.reason}：${workspaceBlocker.path}`);
 await lstat(workspace); // Both modes require an existing workspace.
@@ -44,6 +45,7 @@ function sourceRevision() {
 
 async function planInstallation() {
   const copies = [];
+  const sourceHashes = new Map();
   const missingDirectories = new Set();
   const conflictReasons = new Map();
   const extra = [];
@@ -70,9 +72,14 @@ async function planInstallation() {
     } else {
       if (!sourceStat.isFile() || (targetStat && !targetStat.isFile())) {
         conflictReasons.set(target, '文件类型冲突');
-      } else if (targetStat) {
-        if (!(await readFile(source)).equals(await readFile(target))) conflictReasons.set(target, '内容不同');
-      } else copies.push({ source, target });
+      } else {
+        const bytes = await readFile(source);
+        const checksum = createHash('sha256').update(bytes).digest('hex');
+        sourceHashes.set(relative(workspace, target).split('\\').join('/'), checksum);
+        if (targetStat) {
+          if (!bytes.equals(await readFile(target))) conflictReasons.set(target, '内容不同');
+        } else copies.push({ target, bytes, checksum, mode: sourceStat.mode & 0o777 });
+      }
     }
   }
   async function compare(source, target) {
@@ -89,17 +96,27 @@ async function planInstallation() {
     if (blocked) conflictReasons.set(blocked.path, blocked.reason);
     else await compare(source, target);
   }
+  const roleConflicts = await findAgentNameConflicts(workspace, options.host, roots.map(([, target]) => target));
+  for (const { path, reason } of roleConflicts) conflictReasons.set(join(workspace, path), reason);
   let manifestMissing = false;
   const blockedManifest = await blockedDirectory(dirname(manifestPath));
   if (blockedManifest) {
     conflictReasons.set(blockedManifest.path, blockedManifest.reason);
   } else {
+    const journal = join(workspace, journalRelative(options.host));
+    if (await statIfPresent(journal)) conflictReasons.set(journal, '存在未完成的升级事务，请执行 pmspec-update 恢复');
     const stat = await statIfPresent(manifestPath);
     if (!stat) manifestMissing = true;
     else if (!stat.isFile()) conflictReasons.set(manifestPath, '安装记录应为普通文件');
     else {
       try {
-        parseManifest(await readFile(manifestPath, 'utf8'), options.host);
+        const manifest = parseManifest(await readFile(manifestPath, 'utf8'), options.host);
+        for (const { target, checksum } of copies) {
+          const key = relative(workspace, target).split('\\').join('/');
+          if (manifest.files[key] !== checksum) {
+            conflictReasons.set(target, '补缺内容与已安装版本不符，请使用 pmspec-update 更新套件');
+          }
+        }
       } catch (error) {
         conflictReasons.set(manifestPath, error instanceof SyntaxError ? '安装记录不是有效 JSON' : error.message);
       }
@@ -110,12 +127,25 @@ async function planInstallation() {
     .map(path => relative(workspace, path)).sort();
   const blocked = conflicts.length > 0 || extra.length > 0;
   return {
-    copies, missingDirectories, manifestMissing, missing, conflicts, extra, blocked,
+    copies, sourceHashes, missingDirectories, manifestMissing, missing, conflicts, extra, blocked,
     newFiles: copies.length + Number(manifestMissing),
   };
 }
 
-async function install({ copies, missingDirectories, manifestMissing, missing }) {
+async function publishFile(target, bytes, mode) {
+  const parent = dirname(target);
+  await mkdir(parent, { recursive: true });
+  const staging = await mkdtemp(join(parent, '.pmspec-install-'));
+  try {
+    const temporary = join(staging, 'file');
+    await writeFile(temporary, bytes, { mode });
+    await link(temporary, target);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+async function install({ copies, sourceHashes, missingDirectories, manifestMissing, missing }) {
   // Check the closest existing parent of every planned addition before writing.
   const parents = new Set();
   for (const path of missing) {
@@ -128,27 +158,11 @@ async function install({ copies, missingDirectories, manifestMissing, missing })
     schema: 1,
     host: options.host,
     revision: sourceRevision(),
-    files: Object.fromEntries(await Promise.all([...managedFiles].map(async ([target, source]) => [
-      target, createHash('sha256').update(await readFile(source)).digest('hex'),
-    ]))),
+    files: Object.fromEntries(sourceHashes),
   } : null;
   for (const directory of missingDirectories) await mkdir(directory, { recursive: true });
-  for (const { source, target } of copies) {
-    await mkdir(dirname(target), { recursive: true });
-    await copyFile(source, target, constants.COPYFILE_EXCL);
-  }
-  if (manifest) {
-    const parent = dirname(manifestPath);
-    await mkdir(parent, { recursive: true });
-    const staging = await mkdtemp(join(parent, '.pmspec-install-'));
-    try {
-      const temporary = join(staging, 'manifest.json');
-      await writeFile(temporary, JSON.stringify(manifest, null, 2) + '\n');
-      await link(temporary, manifestPath);
-    } finally {
-      await rm(staging, { recursive: true, force: true });
-    }
-  }
+  for (const { target, bytes, mode } of copies) await publishFile(target, bytes, mode);
+  if (manifest) await publishFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 0o644);
 }
 let plan = await planInstallation();
 if (!options.check && !plan.blocked && plan.newFiles) {
