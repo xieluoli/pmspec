@@ -1,7 +1,13 @@
-import { access, copyFile, lstat, mkdir, readFile, readdir } from 'node:fs/promises';
+import { access, link, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  acquireInstallLock, blockedDirectory, collectSkills, findAgentNameConflicts, journalRelative, manifestRelative,
+  packageRoots, parseManifest, skillNames, statIfPresent,
+} from './inventory.mjs';
 
 const argumentsList = process.argv.slice(2);
 const options = {};
@@ -19,130 +25,127 @@ if (!['claude', 'codex'].includes(options.host) || !options.workspace) {
 }
 const workspace = resolve(options.workspace);
 const skillsRoot = fileURLToPath(new URL('../../', import.meta.url));
-const skillNames = ['pmspec-init', 'pmspec-explore', 'pmspec-propose', 'pmspec-apply-artifacts', 'pmspec-apply', 'pmspec-review'];
-const skillDirectory = options.host === 'claude' ? '.claude/skills' : '.agents/skills';
-const agentSource = join(skillsRoot, 'pmspec-apply/agents', options.host === 'claude' ? 'prototype-review.md' : 'prototype-review.toml');
-const agentTarget = join(workspace, options.host === 'claude' ? '.claude/agents/prototype-review.md' : '.codex/agents/prototype-review.toml');
-async function statIfPresent(path) {
-  try { return await lstat(path); }
-  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
-}
-// Check ancestors in order so lstat never descends through a discovered link.
-async function blockedDirectory(path) {
-  const parent = dirname(path);
-  if (parent !== path) {
-    const blocked = await blockedDirectory(parent);
-    if (blocked) return blocked;
-  }
-  try {
-    const stat = await statIfPresent(path);
-    if (stat && !stat.isDirectory()) return { path, reason: '目录不是普通目录或含符号链接' };
-  } catch (error) {
-    if (error.code !== 'EACCES' && error.code !== 'EPERM') throw error;
-    return { path, reason: `目录不可读（${error.code}）` };
-  }
-  return null;
-}
+const roots = packageRoots(skillsRoot, options.host);
+await collectSkills(skillsRoot, options.host);
 const workspaceBlocker = await blockedDirectory(workspace);
 if (workspaceBlocker) throw new Error(`${workspaceBlocker.reason}：${workspaceBlocker.path}`);
 await lstat(workspace); // Both modes require an existing workspace.
-const requiredFiles = [
-  ...skillNames.flatMap((name) => [`${name}/SKILL.md`, `${name}/agents/openai.yaml`]),
-  'pmspec-init/scripts/install.mjs',
-  'pmspec-init/references/design-system.md',
-  'pmspec-init/templates/design/DESIGN.md',
-  'pmspec-init/templates/design/foundations.md',
-  'pmspec-init/templates/design/components.md',
-  'pmspec-init/templates/design/patterns.md',
-  'pmspec-init/templates/design/brand.md',
-  'pmspec-explore/references/mindline.md',
-  'pmspec-explore/references/readiness.md',
-  'pmspec-propose/references/requirement.md',
-  'pmspec-propose/references/module-agents.md',
-  'pmspec-propose/scripts/prepare-module-agents.mjs',
-  'pmspec-propose/templates/proposal.md',
-  'pmspec-apply-artifacts/assets/example.html',
-  'pmspec-apply-artifacts/references/board.md',
-  'pmspec-apply-artifacts/references/annotations.md',
-  'pmspec-apply/agents/prototype-review.md',
-  'pmspec-apply/agents/prototype-review.toml',
-  'pmspec-apply/assets/example.html',
-  'pmspec-apply/assets/template.html',
-  'pmspec-apply/assets/theme.css',
-  'pmspec-apply/assets/shared.css',
-  'pmspec-apply/assets/prototype.js',
-  'pmspec-apply/scripts/browser-checks.js',
-  'pmspec-apply/scripts/check-review.mjs',
-  'pmspec-apply/scripts/embed-assets.mjs',
-  'pmspec-apply/scripts/inspect-html.mjs',
-  'pmspec-apply/scripts/preview.mjs',
-  'pmspec-apply/references/runtime.md',
-  'pmspec-apply/references/design-context.md',
-  'pmspec-apply/references/delivery.md',
-  'pmspec-apply/references/incremental-review.md',
-  'pmspec-apply/references/default-design.md',
-  'pmspec-apply/references/prototype.md',
-  'pmspec-apply/references/annotations.md',
-  'pmspec-apply/references/review-checklist.md',
-  'pmspec-apply/references/verification-harness.md',
-];
-const invalidSources = [];
-for (const requiredFile of requiredFiles) {
-  const path = join(skillsRoot, requiredFile);
-  if (await blockedDirectory(dirname(path)) || !(await statIfPresent(path))?.isFile()) invalidSources.push(requiredFile);
+const manifestPath = join(workspace, manifestRelative(options.host));
+
+function sourceRevision() {
+  const sourceRoot = dirname(skillsRoot);
+  const git = (...args) => spawnSync('git', ['--no-optional-locks', '-C', sourceRoot, ...args], { encoding: 'utf8' });
+  const root = git('rev-parse', '--show-toplevel');
+  if (root.status !== 0 || resolve(root.stdout.trim()) !== sourceRoot) return null;
+  const status = git('status', '--porcelain', '--untracked-files=all', '--', 'skills');
+  if (status.status !== 0 || status.stdout.trim()) return null;
+  const head = git('rev-parse', '--verify', 'HEAD');
+  return head.status === 0 ? head.stdout.trim() : null;
 }
-if (invalidSources.length) throw new Error(`来源不完整：\n${invalidSources.join('\n')}`);
-const copies = [];
-const missingDirectories = new Set();
-const conflictReasons = new Map();
-const extra = [];
-async function compareEntries(source, target) {
-  const sourceStat = await lstat(source);
-  const targetStat = await statIfPresent(target);
-  if (sourceStat.isSymbolicLink() || targetStat?.isSymbolicLink()) {
-    conflictReasons.set(target, '不处理符号链接');
-    return;
-  }
-  if (sourceStat.isDirectory()) {
-    if (targetStat && !targetStat.isDirectory()) {
-      conflictReasons.set(target, '应为目录');
+
+async function planInstallation() {
+  const copies = [];
+  const sourceHashes = new Map();
+  const missingDirectories = new Set();
+  const conflictReasons = new Map();
+  const extra = [];
+  async function compareEntries(source, target) {
+    const sourceStat = await lstat(source);
+    const targetStat = await statIfPresent(target);
+    if (sourceStat.isSymbolicLink() || targetStat?.isSymbolicLink()) {
+      conflictReasons.set(target, '不处理符号链接');
       return;
     }
-    if (!targetStat) missingDirectories.add(target);
-    const sourceEntries = (await readdir(source)).sort();
-    if (targetStat) {
-      for (const entry of await readdir(target)) {
-        if (!sourceEntries.includes(entry)) extra.push(relative(workspace, join(target, entry)));
+    if (sourceStat.isDirectory()) {
+      if (targetStat && !targetStat.isDirectory()) {
+        conflictReasons.set(target, '应为目录');
+        return;
+      }
+      if (!targetStat) missingDirectories.add(target);
+      const sourceEntries = (await readdir(source)).sort();
+      if (targetStat) {
+        for (const entry of await readdir(target)) {
+          if (!sourceEntries.includes(entry)) extra.push(relative(workspace, join(target, entry)));
+        }
+      }
+      for (const entry of sourceEntries) await compare(join(source, entry), join(target, entry));
+    } else {
+      if (!sourceStat.isFile() || (targetStat && !targetStat.isFile())) {
+        conflictReasons.set(target, '文件类型冲突');
+      } else {
+        const bytes = await readFile(source);
+        const checksum = createHash('sha256').update(bytes).digest('hex');
+        sourceHashes.set(relative(workspace, target).split('\\').join('/'), checksum);
+        if (targetStat) {
+          if (!bytes.equals(await readFile(target))) conflictReasons.set(target, '内容不同');
+        } else copies.push({ target, bytes, checksum, mode: sourceStat.mode & 0o777 });
       }
     }
-    for (const entry of sourceEntries) await compare(join(source, entry), join(target, entry));
+  }
+  async function compare(source, target) {
+    try {
+      await compareEntries(source, target);
+    } catch (error) {
+      if (error.code !== 'EACCES' && error.code !== 'EPERM') throw error;
+      conflictReasons.set(target, `缺少读取权限（${error.code}）`);
+    }
+  }
+  for (const [source, relativeTarget] of roots) {
+    const target = join(workspace, relativeTarget);
+    const blocked = await blockedDirectory(dirname(target));
+    if (blocked) conflictReasons.set(blocked.path, blocked.reason);
+    else await compare(source, target);
+  }
+  const roleConflicts = await findAgentNameConflicts(workspace, options.host, roots.map(([, target]) => target));
+  for (const { path, reason } of roleConflicts) conflictReasons.set(join(workspace, path), reason);
+  let manifestMissing = false;
+  const blockedManifest = await blockedDirectory(dirname(manifestPath));
+  if (blockedManifest) {
+    conflictReasons.set(blockedManifest.path, blockedManifest.reason);
   } else {
-    if (!sourceStat.isFile() || (targetStat && !targetStat.isFile())) {
-      conflictReasons.set(target, '文件类型冲突');
-    } else if (targetStat) {
-      if (!(await readFile(source)).equals(await readFile(target))) conflictReasons.set(target, '内容不同');
-    } else copies.push({ source, target });
+    const journal = join(workspace, journalRelative(options.host));
+    if (await statIfPresent(journal)) conflictReasons.set(journal, '存在未完成的升级事务，请执行 pmspec-update 恢复');
+    const stat = await statIfPresent(manifestPath);
+    if (!stat) manifestMissing = true;
+    else if (!stat.isFile()) conflictReasons.set(manifestPath, '安装记录应为普通文件');
+    else {
+      try {
+        const manifest = parseManifest(await readFile(manifestPath, 'utf8'), options.host);
+        for (const { target, checksum } of copies) {
+          const key = relative(workspace, target).split('\\').join('/');
+          if (manifest.files[key] !== checksum) {
+            conflictReasons.set(target, '补缺内容与已安装版本不符，请使用 pmspec-update 更新套件');
+          }
+        }
+      } catch (error) {
+        conflictReasons.set(manifestPath, error instanceof SyntaxError ? '安装记录不是有效 JSON' : error.message);
+      }
+    }
   }
+  const conflicts = [...conflictReasons].map(([path, reason]) => ({ path: relative(workspace, path), reason }));
+  const missing = [...missingDirectories, ...copies.map(copy => copy.target), ...(manifestMissing ? [manifestPath] : [])]
+    .map(path => relative(workspace, path)).sort();
+  const blocked = conflicts.length > 0 || extra.length > 0;
+  return {
+    copies, sourceHashes, missingDirectories, manifestMissing, missing, conflicts, extra, blocked,
+    newFiles: copies.length + Number(manifestMissing),
+  };
 }
-async function compare(source, target) {
+
+async function publishFile(target, bytes, mode) {
+  const parent = dirname(target);
+  await mkdir(parent, { recursive: true });
+  const staging = await mkdtemp(join(parent, '.pmspec-install-'));
   try {
-    await compareEntries(source, target);
-  } catch (error) {
-    if (error.code !== 'EACCES' && error.code !== 'EPERM') throw error;
-    conflictReasons.set(target, `缺少读取权限（${error.code}）`);
+    const temporary = join(staging, 'file');
+    await writeFile(temporary, bytes, { mode });
+    await link(temporary, target);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
   }
 }
-const roots = skillNames.map(name => [join(skillsRoot, name), join(workspace, skillDirectory, name)]);
-roots.push([agentSource, agentTarget]);
-for (const [source, target] of roots) {
-  const blocked = await blockedDirectory(dirname(target));
-  if (blocked) conflictReasons.set(blocked.path, blocked.reason);
-  else await compare(source, target);
-}
-const conflicts = [...conflictReasons].map(([path, reason]) => ({ path: relative(workspace, path), reason }));
-const missing = [...missingDirectories, ...copies.map(copy => copy.target)].map(path => relative(workspace, path)).sort();
-const blocked = conflicts.length > 0 || extra.length > 0;
-if (!options.check && !blocked) {
+
+async function install({ copies, sourceHashes, missingDirectories, manifestMissing, missing }) {
   // Check the closest existing parent of every planned addition before writing.
   const parents = new Set();
   for (const path of missing) {
@@ -151,19 +154,38 @@ if (!options.check && !blocked) {
     parents.add(parent);
   }
   for (const parent of parents) await access(parent, constants.W_OK | constants.X_OK);
+  const manifest = manifestMissing ? {
+    schema: 1,
+    host: options.host,
+    revision: sourceRevision(),
+    files: Object.fromEntries(sourceHashes),
+  } : null;
   for (const directory of missingDirectories) await mkdir(directory, { recursive: true });
-  for (const { source, target } of copies) {
-    await mkdir(dirname(target), { recursive: true });
-    await copyFile(source, target, constants.COPYFILE_EXCL);
+  for (const { target, bytes, mode } of copies) await publishFile(target, bytes, mode);
+  if (manifest) await publishFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 0o644);
+}
+let plan = await planInstallation();
+if (!options.check && !plan.blocked && plan.newFiles) {
+  const release = await acquireInstallLock(workspace, options.host);
+  try {
+    plan = await planInstallation();
+    if (!plan.blocked && plan.newFiles) await install(plan);
+  } finally {
+    await release();
   }
 }
+
+const { missing, conflicts, extra, blocked, newFiles } = plan;
+const agentTargets = roots.filter(([, target]) => !target.includes('/skills/')).map(([, target]) => join(workspace, target));
 console.info(JSON.stringify({
   host: options.host,
   workspace,
   mode: options.check ? '预检，不写入' : '部署',
-  skills: skillNames,
-  agent: agentTarget,
-  newFiles: copies.length,
+  skills: skillNames(),
+  agent: agentTargets[0],
+  agents: agentTargets,
+  manifest: manifestPath,
+  newFiles,
   differences: { missing, conflicts, extra: extra.sort() },
   runtimeDiscovery: '未验证；需宿主技能发现与独立 Agent 冒烟',
 }, null, 2));

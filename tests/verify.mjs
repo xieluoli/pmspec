@@ -26,7 +26,7 @@ for (const file of files.filter((path) => extname(path) === '.md')) {
   }
   assert(!content.includes('/Users/'), `私有机器路径：${file}`);
 }
-const skillNames = ['pmspec-init', 'pmspec-explore', 'pmspec-propose', 'pmspec-apply-artifacts', 'pmspec-apply', 'pmspec-review'];
+const skillNames = ['pmspec-init', 'pmspec-update', 'pmspec-explore', 'pmspec-propose', 'pmspec-apply-artifacts', 'pmspec-apply', 'pmspec-review'];
 for (const skillName of skillNames) {
   const content = await readFile(join(root, 'skills', skillName, 'SKILL.md'), 'utf8');
   assert(content.startsWith(`---\nname: ${skillName}\n`), skillName);
@@ -64,6 +64,9 @@ for (const skillName of ['pmspec-propose', 'pmspec-apply-artifacts', 'pmspec-app
   assert(content.includes('references/requirement.md'), '各阶段使用同一需求定位、批准和状态规则');
 }
 const propose = await readFile(join(root, 'skills/pmspec-propose/SKILL.md'), 'utf8');
+const proposalTemplate = await readFile(join(root, 'skills/pmspec-propose/templates/proposal.md'), 'utf8');
+assert.match(proposalTemplate, /^---\n[\s\S]*?\n---\n\n# [^\n]+\n\n## 30 秒电梯介绍\n[\s\S]*?\n## Why\n/u);
+assert(propose.includes('每份提案都要有「30 秒电梯介绍」'), '电梯介绍适用于每份提案');
 for (const prefix of ['/', '$']) {
   assert(propose.includes(`${prefix}pmspec-apply-artifacts 需求名`), '批准提案后的默认入口须指向 Artifacts');
 }
@@ -173,4 +176,10 @@ console.info(initialization.stdout.trim());
 const moduleAgents = spawnSync(process.execPath, [join(root, 'tests/module-agents.mjs')], { encoding: 'utf8' });
 assert.equal(moduleAgents.status, 0, moduleAgents.stderr);
 console.info(moduleAgents.stdout.trim());
+const update = spawnSync(process.execPath, [join(root, 'tests/update.mjs')], { encoding: 'utf8' });
+assert.equal(update.status, 0, update.stderr);
+console.info(update.stdout.trim());
+const workflow = spawnSync(process.execPath, [join(root, 'tests/workflow.mjs')], { encoding: 'utf8' });
+assert.equal(workflow.status, 0, workflow.stderr);
+console.info(workflow.stdout.trim());
 console.info(`通过：${skillNames.length} 个技能、${linkCount} 个内部链接、脚本语法、3 个自包含 HTML、内嵌一致性与幂等/拒绝错误输入`);
