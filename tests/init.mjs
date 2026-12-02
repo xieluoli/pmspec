@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { access, chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,10 +34,21 @@ try {
     assert.deepEqual(await readdir(configDirectory), [host === 'claude' ? 'settings.json' : 'config.toml']);
     const installed = run(workspace, host);
     assert.equal(installed.status, 0, installed.stderr);
-    assert(JSON.parse(installed.stdout).newFiles > 0);
+    const summary = JSON.parse(installed.stdout);
+    assert(summary.newFiles > 0);
+    const baseline = await readFile(summary.manifest, 'utf8');
+    assert.equal(summary.manifest, join(workspace, `pmspec/.pmspec-install-${host}.json`));
+    const record = JSON.parse(baseline);
+    assert.equal(record.schema, 1);
+    assert.equal(record.host, host);
+    assert(Object.keys(record.files).length > 0);
+    for (const [target, checksum] of Object.entries(record.files)) {
+      assert.equal(createHash('sha256').update(await readFile(join(workspace, target))).digest('hex'), checksum);
+    }
+    assert(!Object.keys(record.files).some(path => path.startsWith('pmspec/changes/')), '仅跟踪套件管理文件');
     const skillRoot = join(workspace, host === 'claude' ? '.claude/skills' : '.agents/skills');
-    assert.equal((await readdir(skillRoot)).length, 6);
-    for (const skill of ['init', 'explore', 'propose', 'apply-artifacts', 'apply', 'review']) {
+    assert.equal((await readdir(skillRoot)).length, 7);
+    for (const skill of ['init', 'explore', 'propose', 'apply-artifacts', 'apply', 'review', 'update']) {
       const entryPath = join(skillRoot, `pmspec-${skill}/SKILL.md`);
       const entry = await readFile(entryPath, 'utf8');
       assert.equal(entry, await readFile(join(root, `skills/pmspec-${skill}/SKILL.md`), 'utf8'));
@@ -62,12 +74,25 @@ try {
     for (const [path, content] of productFiles) assert.equal(await readFile(path, 'utf8'), content, '安装预检与部署不得修改已有需求、上线状态或原型；不代表技能运行时引用已验证');
     const agentFile = join(workspace, host === 'claude' ? '.claude/agents/prototype-review.md' : '.codex/agents/prototype-review.toml');
     assert.equal(await readFile(agentFile, 'utf8'), await readFile(join(root, 'skills/pmspec-apply/agents', host === 'claude' ? 'prototype-review.md' : 'prototype-review.toml'), 'utf8'));
+    const xxieName = host === 'claude' ? 'xxie.md' : 'xxie.toml';
+    const xxieFile = join(configDirectory, 'agents', xxieName);
+    const xxie = await readFile(xxieFile, 'utf8');
+    assert.equal(xxie, await readFile(join(root, 'skills/pmspec-init/agents', xxieName), 'utf8'));
+    assert.deepEqual(summary.agents, [agentFile, xxieFile]);
+    assert(xxie.includes(`${host === 'claude' ? '.claude' : '.agents'}/skills/pmspec-propose/references/xxie.md`));
+    assert(xxie.includes('requirement.md'));
     assert.equal(await readFile(configFile, 'utf8'), 'existing configuration');
     assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), 'existing project rules');
     const repeated = run(workspace, host);
     assert.equal(repeated.status, 0, repeated.stderr);
     assert.equal(JSON.parse(repeated.stdout).newFiles, 0, '重复安装应幂等');
     assert.deepEqual(JSON.parse(repeated.stdout).differences, { missing: [], conflicts: [], extra: [] });
+    assert.equal(await readFile(summary.manifest, 'utf8'), baseline, '重复初始化保留已有安装记录');
+    await writeFile(summary.manifest, JSON.stringify({ ...record, revision: 'invalid' }));
+    const invalidManifest = run(workspace, host, '--check');
+    assert.equal(invalidManifest.status, 1);
+    assert.match(JSON.parse(invalidManifest.stdout).differences.conflicts[0].reason, /安装清单无效/);
+    await writeFile(summary.manifest, baseline);
     if (host === 'codex') {
       const entryFile = join(skillRoot, 'pmspec-init/SKILL.md');
       const agentDirectory = dirname(agentFile);
@@ -98,9 +123,12 @@ try {
     assert.equal(installedRun.status, 0, installedRun.stderr);
     const original = await readFile(join(skillRoot, 'pmspec-explore/SKILL.md'));
     await writeFile(agentFile, 'customized reviewer');
+    await writeFile(xxieFile, 'customized project lead');
     const conflict = run(workspace, host);
     assert.notEqual(conflict.status, 0, 'Agent 冲突须拒绝');
     assert.equal(await readFile(agentFile, 'utf8'), 'customized reviewer');
+    assert.equal(await readFile(xxieFile, 'utf8'), 'customized project lead');
+    assert(JSON.parse(conflict.stdout).differences.conflicts.some(({ path }) => path.endsWith(xxieName)));
     assert((await readFile(join(skillRoot, 'pmspec-explore/SKILL.md'))).equals(original));
   }
   const partial = join(temporary, 'partial');
@@ -119,6 +147,14 @@ try {
     assert.deepEqual(differences.extra, [partialSkill + '/extra-a', partialSkill + '/extra-b']);
   }
   assert.deepEqual(await readdir(join(partial, '.claude/skills')), ['pmspec-review'], '晚发现冲突也不得先装前序技能');
+  const locked = join(temporary, 'locked');
+  const lockName = '.pmspec-update-codex.lock';
+  await mkdir(join(locked, lockName), { recursive: true });
+  assert.equal(run(locked, 'codex', '--check').status, 0, '预检可读取升级中的工作区');
+  const lockedInstall = run(locked, 'codex');
+  assert.equal(lockedInstall.status, 1, lockedInstall.stderr);
+  assert.match(lockedInstall.stderr, /已有升级锁/);
+  assert.deepEqual(await readdir(locked), [lockName], '共享锁阻止并行部署');
   const extra = join(temporary, 'extra');
   await mkdir(join(extra, '.agents/skills'), { recursive: true });
   await cp(join(root, 'skills/pmspec-init'), join(extra, '.agents/skills/pmspec-init'), { recursive: true });
@@ -134,7 +170,8 @@ try {
   assert.notEqual(blockedLink.status, 0, '拒绝符号链接写入');
   const linkedDiff = JSON.parse(blockedLink.stdout).differences;
   assert.deepEqual(linkedDiff.conflicts.map(item => item.path), ['.claude'], '同一个阻塞父目录只报告一次');
-  assert.deepEqual(linkedDiff.missing, [], '不得遍历符号链接以推断目标是否缺失');
+  assert.deepEqual(linkedDiff.missing, ['pmspec/.pmspec-install-claude.json'], '只报告独立安装记录，不通过符号链接检查缺失');
+  await assert.rejects(access(join(linked, 'pmspec')), { code: 'ENOENT' });
   assert.deepEqual(await readdir(outside), []);
   const sourceSnapshot = join(temporary, 'source');
   await cp(join(root, 'skills'), join(sourceSnapshot, 'skills'), { recursive: true });
@@ -145,6 +182,8 @@ try {
   assert.notEqual(missing.status, 0, '来源不完整须在写前拒绝');
   assert.deepEqual(await readdir(missingTarget), []);
   const requiredSupportFiles = [
+    'pmspec-init/agents/xxie.md',
+    'pmspec-init/agents/xxie.toml',
     'pmspec-init/references/design-system.md',
     ...['DESIGN.md', 'foundations.md', 'components.md', 'patterns.md', 'brand.md'].map((name) => `pmspec-init/templates/design/${name}`),
     'pmspec-apply/references/default-design.md',
@@ -155,12 +194,16 @@ try {
     'pmspec-explore/references/readiness.md',
     'pmspec-propose/references/requirement.md',
     'pmspec-propose/references/module-agents.md',
+    'pmspec-propose/references/xxie.md',
+    'pmspec-propose/references/project-learning.md',
     'pmspec-propose/scripts/prepare-module-agents.mjs',
     'pmspec-apply/references/incremental-review.md',
     'pmspec-apply/references/verification-harness.md',
     ...['browser-checks.js', 'check-review.mjs', 'inspect-html.mjs', 'preview.mjs']
       .map((name) => `pmspec-apply/scripts/${name}`),
     'pmspec-apply/references/delivery.md',
+    'pmspec-update/SKILL.md',
+    'pmspec-update/scripts/update.mjs',
   ];
   // 同一完整来源部署两种宿主时，任意必需支持文件缺失都必须写前拒绝。
   await cp(join(root, 'skills'), join(sourceSnapshot, 'skills'), { recursive: true });
@@ -180,7 +223,7 @@ try {
   }
   assert.notEqual(run(temporary, 'unknown').status, 0);
   assert.notEqual(run(join(temporary, 'does-not-exist'), 'claude').status, 0);
-  console.info('通过：Claude Code/Codex 六技能与专用 Agent 部署、无写预检、幂等、已安装 init 自检、保留配置、整批冲突保护、额外文件/符号链接/缺来源/错误参数拒绝');
+  console.info('通过：Claude Code/Codex 七技能、xxie 与独立审核部署、安装清单、无写预检、幂等、自检、配置保留、冲突保护、额外文件/符号链接/缺来源/错误参数拒绝');
 } finally {
   await rm(temporary, { recursive: true });
 }

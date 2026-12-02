@@ -32,7 +32,7 @@ try {
     assert.equal(installed.status, 0, installed.stderr);
     const script = join(workspace, codex ? '.agents/skills' : '.claude/skills', 'pmspec-propose/scripts/prepare-module-agents.mjs');
     const previous = await readdir(agentDirectory);
-    assert.deepEqual(previous, [`prototype-review.${extension}`]);
+    assert.deepEqual(previous, [`prototype-review.${extension}`, `xxie.${extension}`]);
     const reviewed = await runAsync(process.execPath, [script, ...args, ...modules, '--check'], { encoding: 'utf8' });
     assert.deepEqual(JSON.parse(reviewed.stdout).agents.map(({ state }) => state), ['missing', 'missing']);
     assert.deepEqual(await readdir(agentDirectory), previous, '模块预检不写入配置');

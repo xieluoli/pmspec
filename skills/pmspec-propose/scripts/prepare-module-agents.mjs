@@ -49,8 +49,8 @@ function definition(name, id, label) {
   const description = JSON.stringify(`维护「${label}」模块的需求、流程与原型`);
   const instructions = [
     `你负责 PMSpec 的「${label}」模块，标识为 ${id}。`,
-    '开始前按项目模块表核对业务范围与入口，再读取主 Agent 或用户指定的需求、阶段、批准版本及本轮负责文件。撰写需求按 pmspec-propose，制作经典原型按 pmspec-apply。阶段由用户选择。',
-    `只修改本模块分派的独立说明、草稿、原型或模块源码。默认原型名为 prototypes/${id}.html，已有正式入口按项目约定。项目中有其他协作者，保留他们的变更。`,
+    '开始前按项目模块表与项目规则核对业务范围与入口；缺少专用入口时查 pmspec/project.md。读取 xxie、主 Agent 或用户指定的需求、阶段、批准版本及本轮负责文件。撰写需求按 pmspec-propose，制作原型按选定的 pmspec-apply-artifacts 或 pmspec-apply。阶段由用户选择。',
+    `只修改本模块分派的独立说明、草稿、原型或模块源码。批准拆分时默认模块原型名为 prototypes/${id}.html，已有正式入口按项目约定。项目中有其他协作者，保留他们的变更。`,
     '总提案、流程图、总索引、共享状态、样式和跨模块规则由主 Agent 统筹。发现共享变更时报告所涉模块、条件和建议验证路径。按本轮范围点验并报告修改路径、浏览器证据和未测项。',
     '主 Agent 收齐结果后交独立审核与用户验收，并按用户授权处理发布状态、历史清理和提交推送。',
   ].join('\n\n') + '\n';

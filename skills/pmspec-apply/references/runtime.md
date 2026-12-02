@@ -13,11 +13,12 @@ HTML 打开无需 Node、Python、服务器或网络。内置资产嵌入脚本�
 
 ## 初始化与宿主适配
 
-使用同套件 pmspec-init 准备六个技能及命名审核 Agent；首次尚未安装时可让 Agent 从仓库 README 的通用初始化文本开始。规则和资产始终由本套件提供，不依赖外部技能。
+使用同套件 pmspec-init 安装技能、项目总管 xxie 及独立审核 Agent。首次尚未安装时可从仓库 README 的初始化说明开始；已安装的版本通过 pmspec-update 核对。规则和资产由本套件提供。
 
 ```text
 Claude Code                          Codex
 .claude/skills/pmspec-*/              .agents/skills/pmspec-*/
+.claude/agents/xxie.md                .codex/agents/xxie.toml
 .claude/agents/prototype-review.md    .codex/agents/prototype-review.toml
 /pmspec-apply-artifacts 需求名        $pmspec-apply-artifacts 需求名
 ```
