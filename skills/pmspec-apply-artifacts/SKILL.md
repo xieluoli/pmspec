@@ -13,10 +13,10 @@ Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-a
 
 从第一稿起按[最终用户看到的页面](../pmspec-apply/references/annotations.md)绘制。产品画布使用正式界面文案，本次立项的功能规则写在对应组件的旁注。
 
-1. 按[共同约定](../pmspec-propose/references/requirement.md)核对需求根目录、获准规则和正式入口。按[交付约定](../pmspec-apply/references/delivery.md)处理候选稿、正式入口和已审阅历史。
+1. 按[共同约定](../pmspec-propose/references/requirement.md#批准)核对需求根目录、批准稿和本次原型入口。按[交付约定](../pmspec-apply/references/delivery.md)处理候选稿、正式入口和已审阅历史。
 2. 已登记模块团队时，按[模块归属](../pmspec-propose/references/module-agents.md)分派。各模块写独立文件或草稿，单文件正式画板由一位负责人统一写入。
 3. 按[设计交接](../pmspec-apply/references/design-context.md)选择项目规范或内置主题。既有页面只画本次变化及走通流程所需的上下文。
-4. 按[流程图约定](../pmspec-explore/references/mindline.md#用于原型)读取已有的 `mindline.md`，依 [画板规范](references/board.md) 展开需要展示的流程步骤和状态。用这些路径决定画板、模拟数据和验证用例。局部修订按 [增量验证](../pmspec-apply/references/incremental-review.md) 确定影响面。
+4. 按[流程图约定](../pmspec-explore/references/mindline.md#用于原型)读取 `mindline.md` 中本次涉及的路径，依 [画板规范](references/board.md) 展开需要展示的流程步骤和状态。用这些路径决定画板、模拟数据和验证用例。局部修订按 [增量验证](../pmspec-apply/references/incremental-review.md) 确定影响面。
 
 ## 制作画板
 

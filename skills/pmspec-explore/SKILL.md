@@ -18,6 +18,8 @@ disable-model-invocation: true
 
 ## 什么时候收敛
 
+输出共识前，按[定位约定](../pmspec-propose/references/requirement.md#定位)核对需求归属。
+
 关键决策明确后，在对话中交付共识摘要，包括用户与问题、事实依据、选定方案、本次范围、验收结果及关键异常。涉及交互原型时，附完整流程图供用户一起确认。仅列实际存在的假设和未决项。已有需求优先沿用真实名称，新需求推荐简短 kebab-case。
 
 用户确认后给含实际需求名的下一步命令，例如 Claude Code 的 `/pmspec-propose simplify-checkout` 或 Codex 的 `$pmspec-propose simplify-checkout`。跨会话引用已确认的摘要、流程图或原始批准来源。下一步由用户选择。
