@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # PMSpec · Propose
 
-把已确认的需求写成独立可读的 `proposal.md`。输入为 `$ARGUMENTS` 中的需求名和获批准口径。先按[共同约定](references/requirement.md)核对需求根目录、批准范围和元数据；新建用[提案模板](templates/proposal.md)。
+把已确认的需求写成独立可读的 `proposal.md`。输入为 `$ARGUMENTS` 中的需求名和获批准口径。先按[共同约定](references/requirement.md#定位)核对需求根目录、归属、批准范围和元数据，再起稿或分派。新建用[提案模板](templates/proposal.md)。
 
 ## 写什么
 

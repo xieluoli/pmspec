@@ -33,6 +33,26 @@ for (const [, stage, link] of routes) {
   assert.equal(new URL(link, prefix).href, installedPath.href, stage);
   assert.match(await read(stage), /^---\nname: pmspec-/u);
 }
+
+const requirementPath = new URL('requirement.md', prefix);
+const requirement = await readFile(requirementPath, 'utf8');
+const firstStep = /^1\. (.+)$/mu;
+for (const [stage, heading, section] of [
+  ['pmspec-explore/SKILL.md', '定位', /^## 什么时候收敛\n\n(.+)$/mu],
+  ['pmspec-propose/SKILL.md', '定位', /^# PMSpec · Propose\n\n(.+)$/mu],
+  ['pmspec-apply-artifacts/SKILL.md', '批准', firstStep],
+  ['pmspec-apply/SKILL.md', '批准', firstStep],
+]) {
+  const passage = (await read(stage)).match(section)?.[1];
+  assert(passage, `${stage} 的开工段落`);
+  const stagePath = new URL(stage, skills);
+  const expected = new URL(requirementPath);
+  expected.hash = heading;
+  const links = [...passage.matchAll(/\]\(([^)]+)\)/gu)];
+  assert(links.some(([, link]) => new URL(link, stagePath).href === expected.href), `${stage} 须在开工前引用${heading}约定`);
+  assert(requirement.includes(`\n## ${heading}\n`), `共享章节 ${heading}`);
+}
+
 assert.match(coordinator, /阶段仍未明确[^。]+等用户选择后再写需求产物或分派/u);
 assert.match(coordinator, /按 Propose 使用\[提案模板\]\(\.\.\/templates\/proposal\.md\)[^。]+标题后、Why 前有「30 秒电梯介绍」/u);
 assert.match(coordinator, /提案完成后等待用户批准或选择下一阶段/u);
@@ -48,4 +68,4 @@ assert.match(update, /单次产品决策只索引原出处和版本，禁止回�
 assert.match(update, /回退任务只处理套件和结果核验[^\n]+旧版缺少本技能或项目维护资料也到此结束/u);
 assert.match(update, /--recover`[^\n]*恢复后结束/u);
 
-console.info('通过：双宿主阶段路由、模块调度边界及会话规则的静态契约');
+console.info('通过：双宿主阶段路由、开工检查、模块调度边界及会话规则的静态契约');
