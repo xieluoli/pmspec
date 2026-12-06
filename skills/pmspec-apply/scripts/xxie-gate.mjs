@@ -6,7 +6,7 @@ import { applyContext, digest, exec, fetchObjects, ghRepository, jsonDigest, liv
   projectPolicy, pullRequest, regularBytes, repository, safePath } from './xxie-gate-context.mjs';
 import { authorize, statement } from './xxie-gate-evidence.mjs';
 
-const usage = '用法：node xxie-gate.mjs [plan <apply|merge>|apply|write|merge|merge-pr] <需求名> --workspace <Git 工作区>';
+const usage = '用法：node xxie-gate.mjs [plan <apply|merge>|apply|write|merge|merge-pr] <需求名> --workspace <Git 工作区>（apply 可追加 -- <暂存稿生成命令>）';
 const summary = value => console.log(JSON.stringify(value, null, 2));
 let subject;
 
@@ -40,7 +40,11 @@ function writePrototype(repo, policy, options, bytes, before) {
 }
 
 function main() {
+  const argv = process.argv.slice(2);
+  const separator = argv.indexOf('--');
+  const generator = separator < 0 ? null : argv.slice(separator + 1);
   const parsed = parseArgs({
+    args: separator < 0 ? argv : argv.slice(0, separator),
     allowPositionals: true,
     options: {
       workspace: { type: 'string' }, source: { type: 'string' }, expires: { type: 'string' },
@@ -56,6 +60,9 @@ function main() {
   ];
   if (!['plan', 'apply', 'write', 'merge', 'merge-pr'].includes(command) ||
       !['apply', 'merge'].includes(stage) || !name || args.length !== (planning ? 3 : 2)) throw new Error(usage);
+  if (generator && (command !== 'apply' || !generator.length)) {
+    throw new Error('只有 apply 可在 -- 后指定暂存稿生成命令。');
+  }
   const dryRun = Boolean(options['dry-run']);
   if (options.target && (!planning && !dryRun || stage !== 'merge') ||
       options.pr && command !== 'merge-pr' || options.review && (stage !== 'merge' || command === 'merge-pr')) {
@@ -79,27 +86,30 @@ function main() {
   if (!policy.approverKey) throw new Error('缺少独立的人审签名配置与批准。');
   const path = command === 'write' ? prototypeOutput(repo, policy, options.output) : null;
   const before = path && outputState(path);
-  const bytes = path && regularBytes(options.input);
-  const reviewStatus = authorize(repo, policy, context, { dryRun, refresh: contextFor });
+  const reviewStatus = authorize(repo, policy, context, { dryRun, requireKickoff: command === 'write', refresh: contextFor });
   if (dryRun) {
     summary({ result: 'eligible', actionTaken: false, reviewStatus, ...subject });
     return;
   }
-  if (command === 'write' || command === 'merge-pr') {
+  if (generator || command === 'write' || command === 'merge-pr') {
     const activePolicy = projectPolicy(repo, name);
     const current = contextFor();
     if (jsonDigest(current.claim) !== jsonDigest(subject) || jsonDigest(activePolicy) !== jsonDigest(policy)) {
-      throw new Error('写入或合入前的版本已发生变化，请重新执行关卡。');
+      throw new Error('生成、写入或合入前的版本已发生变化，请重新执行关卡。');
     }
     authorize(repo, activePolicy, current, { dryRun: true, refresh: contextFor });
   }
   if (command === 'write') {
-    const written = writePrototype(repo, policy, options, bytes, before);
+    const written = writePrototype(repo, policy, options, regularBytes(options.input), before);
     summary({ result: 'written', reviewStatus, path: written, ...subject });
   } else if (command === 'merge-pr') {
     exec('gh', ['pr', 'merge', options.pr, '--repo', ghRepository(repo), '--merge',
       '--match-head-commit', subject.review], repo.root);
     summary({ result: 'merge-requested', pr: options.pr, reviewStatus, ...subject });
+  } else if (generator) {
+    const [program, ...generatorArgs] = generator;
+    exec(program, generatorArgs, repo.root, { timeout: 0 });
+    summary({ result: 'generated', reviewStatus, ...subject });
   } else {
     summary({ result: 'eligible', actionTaken: false, reviewStatus, ...subject });
   }

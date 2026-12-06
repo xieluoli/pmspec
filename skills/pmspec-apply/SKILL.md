@@ -11,7 +11,15 @@ disable-model-invocation: true
 
 从第一稿起按[最终用户看到的页面](references/annotations.md)绘制。产品画面使用正式界面文案，本次立项的功能规则写在画面旁的「功能概览」。
 
-启用 [XXIE 双关卡](references/xxie-gates.md)的项目在分派或制作原型前运行共用 `apply` 入口。先在暂存文件里生成和内嵌资产，写入需求的 `prototypes/` 时用 `write` 入口，同一批准范围的修订复用开工判定。
+## 原型开工关
+
+启用 [XXIE 双关卡](references/xxie-gates.md)的项目从需求仓根目录先运行开工命令。
+
+```sh
+node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs apply "<需求名>" --workspace .
+```
+
+收到 `eligible` 后才分派、起草 HTML 或套用模板。受信生成脚本可接在开工命令的 `--` 后，由关卡通过后启动。先生成暂存稿，再用 `write` 写入需求的 `prototypes/`。同一批准范围的修订复用已有开工记录。
 
 1. 按[共同约定](../pmspec-propose/references/requirement.md#批准)核对需求根目录、批准稿和本次原型入口。按[设计交接](references/design-context.md)选项目规范或内置主题。局部修改先核对[基线和影响面](references/incremental-review.md)。已有团队时按[模块归属](../pmspec-propose/references/module-agents.md)分派，获准拆分且缺少角色时按同一约定补齐。
 2. 按[流程图约定](../pmspec-explore/references/mindline.md#用于原型)读取 `mindline.md` 中本次涉及的路径，先把获准路径映射到组、画板、体验起点和用例。从[分组模板](assets/template.html)起步，[默认按用户目标分组](references/prototype.md#按流程分组)。关键步骤与状态直接可见，同页状态相邻，各图可单独定位和体验。每组有本次立项规则时共用一块功能概览，按[旁注写法](references/annotations.md)用中文业务名写清。仅局部修订时按获准影响面调整。

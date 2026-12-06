@@ -9,7 +9,15 @@ disable-model-invocation: true
 
 Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-apply-artifacts 需求名`。从 `$ARGUMENTS` 或自然语言读取需求名。阶段由用户选择；明确指定经典排版时用 [pmspec-apply](../pmspec-apply/SKILL.md)。
 
-启用 [XXIE 双关卡](../pmspec-apply/references/xxie-gates.md)的项目使用与经典 Apply 相同的 `apply` 和 `write` 入口。分派或生成画板前执行开工关，先暂存 HTML，再用受检入口写入需求的 `prototypes/`。
+## 原型开工关
+
+启用 [XXIE 双关卡](../pmspec-apply/references/xxie-gates.md)的项目从需求仓根目录先运行开工命令。
+
+```sh
+node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs apply "<需求名>" --workspace .
+```
+
+收到 `eligible` 后才分派或生成画板。受信生成脚本可接在开工命令的 `--` 后，由关卡通过后启动。先暂存 HTML，再用与经典 Apply 共用的 `write` 写入需求的 `prototypes/`。
 
 ## 先走一遍用户流程
 

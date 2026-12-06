@@ -17,7 +17,7 @@
 }
 ```
 
-登记会影响验收的工作区相对路径，例如真实代码入口和设计基线。关卡另行绑定 `AGENTS.md`、`DESIGN.md` 和 `pmspec/project.md`。配置、审批密钥和本地执行账号共同构成本机信任边界。可修改本机 Git 私有状态或可执行程序的账号需要受信任。使用经核验的 PMSpec 安装和 `codex` 可执行程序。按实际登录账号填写 `reviewModel`；省略时采用 CLI 默认模型。
+登记会影响验收的工作区相对路径，例如真实代码入口和设计基线。关卡另行绑定 `AGENTS.md`、`DESIGN.md` 和 `pmspec/project.md`。配置、审批密钥和本地执行账号共同构成本机信任边界。可修改本机 Git 私有状态或可执行程序的账号需要受信任。使用经核验的 PMSpec 安装和 `codex` 可执行程序。按实际登录账号填写 `reviewModel`。省略时采用隔离实例的 CLI 内置默认模型，该实例跳过用户配置。
 
 可选用[项目 hook 模板](../assets/xxie-gate-hooks.json)与现有 `.codex/hooks.json` 合并，在 Codex 的 hook 管理界面核对项目来源和命令后信任。使用链接工作树时，以该工作目录的实际 hook 来源和命中记录为准，主检出可能提供它的 hook 配置。模板对明确识别的原型 `apply_patch` 写入以及将需求 PR 合入 `main` 的直接 `gh pr merge` 返回拒绝。其他编辑继续走正常工具流程。原生 `agent` handler 会被跳过，且 `PreToolUse` 错误或超时可能放行，因此实际写入与合入检查由入口提供。GitHub 网页、任意 shell 写入、其它客户端和远端直接操作需要各自的强制边界。仓库级保证由受保护的服务端检查与合并队列提供。 [Codex hooks 文档](https://learn.chatgpt.com/docs/hooks)
 
@@ -32,7 +32,15 @@ node "$gate" apply borrow-a-book --workspace .
 node "$gate" write borrow-a-book --workspace . --input /tmp/borrow-a-book-draft.html --output index.html
 ```
 
-`apply` 在进入 Apply 时执行，`write` 在写入真实原型路径前独立重查。第一次写入和后续更新均先生成暂存 HTML。`--output` 相对于需求的 `prototypes/`。已有原型布局或文案小修沿用有效开工证据。提案、流程或相关输入改变时，原批准与旧开工记录失效，需核对变更范围后重新签名。缺少授权、服务不可用或 XXIE 阻断时，原型留在暂存位置。
+`apply` 在起草第一份 HTML 或分派模块前执行。`write` 在写入真实原型路径前只接受现成的开工通过记录，并再次验证当前授权和范围。`--output` 相对于需求的 `prototypes/`。已有原型布局或文案小修沿用有效开工证据。提案、流程或相关输入改变时，原批准与旧开工记录失效，需核对变更范围后重新签名。
+
+脚本生成场景可把受信生成命令接在 `apply` 的 `--` 后。只有开工关通过才启动该命令。生成器负责输出到暂存路径，然后由 `write` 发布到原型目录。
+
+```sh
+node "$gate" apply borrow-a-book --workspace . -- node "$trusted_draft_generator" "$draft_html"
+```
+
+可执行关卡覆盖由 `apply` 启动的生成命令和后续通过 `write` 完成的写入。由 Codex 自由起草时，开工命令由选中的 Apply 技能要求在最前执行。任意命令和会话内设计依赖宿主工具层拦截。
 
 ## 合入 main
 

@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const cli = fileURLToPath(new URL('../skills/pmspec-apply/scripts/xxie-gate.mjs', import.meta.url));
-const hook = fileURLToPath(new URL('../skills/pmspec-apply/scripts/xxie-gate-hook.mjs', import.meta.url));
+const installer = fileURLToPath(new URL('../skills/pmspec-init/scripts/install.mjs', import.meta.url));
 const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-const root = mkdtempSync(join(tmpdir(), 'pmspec-xxie-test-'));
+const root = mkdtempSync(join(realpathSync(tmpdir()), 'pmspec-xxie-test-'));
 const repo = join(root, 'repo');
+const skills = join(repo, '.agents/skills');
+const cli = join(skills, 'pmspec-apply/scripts/xxie-gate.mjs');
+const hook = join(skills, 'pmspec-apply/scripts/xxie-gate-hook.mjs');
 const bin = join(root, 'bin');
 const audit = join(root, 'review.log');
 const mergeAudit = join(root, 'merge.log');
 const staged = join(root, 'draft.html');
+const artifactsDraft = join(root, 'artifacts-draft.html');
+const dryDraft = join(root, 'dry-draft.html');
 const state = join(repo, '.git/pmspec-xxie');
 const requirement = 'borrow-a-book';
 const folder = `pmspec/changes/${requirement}`;
@@ -33,7 +37,7 @@ const commit = message => {
 };
 const calls = () => existsSync(audit) ? readFileSync(audit, 'utf8').trimEnd().split('\n').length : 0;
 const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GATE_REVIEW_LOG: audit, GATE_MERGE_LOG: mergeAudit };
-const run = (args, moreEnv = {}) => spawnSync(process.execPath, [cli, ...args, '--workspace', repo], {
+const run = (args, moreEnv = {}) => spawnSync(process.execPath, [cli, '--workspace', repo, ...args], {
   cwd: repo, encoding: 'utf8', env: { ...env, ...moreEnv },
 });
 function allowed(args, moreEnv) {
@@ -47,7 +51,17 @@ function blocked(args, reason, moreEnv) {
   assert.equal(JSON.parse(result.stderr).result, 'blocked');
   assert.match(result.stderr, reason);
 }
-const draft = () => ['write', requirement, '--input', staged, '--output', 'index.html'];
+const draft = (path = staged) => ['write', requirement, '--input', path, '--output', 'index.html'];
+function kickoff(skill = 'pmspec-apply', destination = staged) {
+  const instructions = readFileSync(join(skills, skill, 'SKILL.md'), 'utf8');
+  const command = instructions.match(/^node (\.agents\/skills\/pmspec-apply\/scripts\/xxie-gate\.mjs) (apply) "<需求名>" --workspace \.$/mu);
+  assert.ok(command, `${skill} 必须文档化项目内的开工命令`);
+  assert.equal(join(repo, command[1]), cli);
+  assert.ok(instructions.indexOf(command[0]) < instructions.indexOf('收到 `eligible` 后'));
+  const template = join(skills, skill, skill === 'pmspec-apply' ? 'assets/template.html' : 'assets/example.html');
+  const copy = 'require("node:fs").copyFileSync(process.argv[1], process.argv[2], require("node:fs").constants.COPYFILE_EXCL);';
+  return [command[2], requirement, '--', process.execPath, '-e', copy, template, destination];
+}
 const signedAt = (stage, body, key, name = requirement) => {
   const bytes = Buffer.from(JSON.stringify(body));
   writeFileSync(join(state, `${name}.${stage}.approval.json`), bytes);
@@ -61,6 +75,10 @@ try {
   git('config', 'user.name', 'XXIE Test');
   git('config', 'user.email', 'xxie@example.invalid');
   git('remote', 'add', 'origin', 'https://github.com/example/library-prd.git');
+  const installArgs = [installer, '--host', 'codex', '--workspace', repo];
+  execFileSync(process.execPath, [...installArgs, '--check'], { cwd: repo });
+  execFileSync(process.execPath, installArgs, { cwd: repo });
+  assert.match(readFileSync(join(repo, '.codex/agents/xxie.toml'), 'utf8'), /^name = "xxie"$/mu);
   for (const name of [requirement, 'return-a-book']) {
     write(`pmspec/changes/${name}/proposal.md`, '# 图书借阅\n已有目录可用于处理书籍。\n');
     write(`pmspec/changes/${name}/mindline.md`, '# 流程\n目录 → 选书 → 确认\n');
@@ -99,6 +117,12 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 fs.appendFileSync(process.env.GATE_REVIEW_LOG, JSON.stringify(input.claim) + '\\n');
 const decision = process.env.GATE_FIXTURE_DECISION;
 if (decision === 'offline') process.exit(9);
+if (decision === 'model-unavailable') {
+  process.stdout.write(JSON.stringify({ type: 'error', message: JSON.stringify({
+    status: 400, error: { code: 'model_not_found', subreason: 'model_not_in_accessible_catalog', message: 'fixture response body omitted' }
+  }) }) + '\\n');
+  process.exit(1);
+}
 fs.writeFileSync(args[args.indexOf('--output-last-message') + 1], JSON.stringify({
   challenge: decision === 'bad-challenge' ? 'another-request' : input.challenge,
   decision: decision === 'block' ? 'block' : 'pass',
@@ -117,20 +141,39 @@ if (args[1] === 'view') {
 } else process.exit(5);
 `, { mode: 0o755 });
 
-  writeFileSync(staged, '<html>第一稿</html>');
+  blocked(kickoff(), /approval\.json/u);
+  blocked(kickoff('pmspec-apply-artifacts', artifactsDraft), /approval\.json/u);
   blocked(draft(), /approval\.json/u);
   assert.equal(calls(), 0);
+  assert.ok(!existsSync(staged) && !existsSync(artifactsDraft));
   assert.ok(!existsSync(join(repo, prototype)));
   const plan = allowed(['plan', 'apply', requirement, '--source', 'fixture:user-apply']);
   signedAt('apply', plan, otherSigner.privateKey);
   blocked(draft(), /签名无效/u);
   signedAt('apply', plan, approver.privateKey);
-  blocked(draft(), /评审未完成/u, { GATE_FIXTURE_DECISION: 'offline' });
-  blocked(draft(), /无效或不属于/u, { GATE_FIXTURE_DECISION: 'bad-challenge' });
-  blocked(draft(), /XXIE 阻断/u, { GATE_FIXTURE_DECISION: 'block' });
+  blocked(draft(), /缺少当前范围的 XXIE 开工通过记录/u);
+  assert.equal(calls(), 0);
+  blocked(kickoff(), /评审未完成/u, { GATE_FIXTURE_DECISION: 'offline' });
+  blocked(kickoff(), /HTTP 400 model_not_found \/ model_not_in_accessible_catalog/u, { GATE_FIXTURE_DECISION: 'model-unavailable' });
+  blocked(kickoff(), /无效或不属于/u, { GATE_FIXTURE_DECISION: 'bad-challenge' });
+  blocked(kickoff(), /XXIE 阻断/u, { GATE_FIXTURE_DECISION: 'block' });
+  assert.ok(!existsSync(staged) && !existsSync(artifactsDraft));
   assert.ok(!existsSync(join(repo, prototype)));
-  assert.equal(allowed(draft()).reviewStatus, 'reviewed');
+  const opened = allowed(kickoff());
+  assert.equal(opened.result, 'generated');
+  assert.equal(opened.reviewStatus, 'reviewed');
+  assert.deepEqual(readFileSync(staged), readFileSync(join(skills, 'pmspec-apply/assets/template.html')));
+  assert.ok(!existsSync(join(repo, prototype)));
+  assert.equal(allowed(draft()).reviewStatus, 'reused');
   const reviewCalls = calls();
+  const artOpened = allowed(kickoff('pmspec-apply-artifacts', artifactsDraft));
+  assert.equal(artOpened.result, 'generated');
+  assert.equal(artOpened.reviewStatus, 'reused');
+  assert.equal(allowed(draft(artifactsDraft)).reviewStatus, 'reused');
+  assert.deepEqual(readFileSync(join(repo, prototype)), readFileSync(join(skills, 'pmspec-apply-artifacts/assets/example.html')));
+  const dryCommand = kickoff('pmspec-apply-artifacts', dryDraft);
+  assert.equal(allowed([...dryCommand.slice(0, 2), '--dry-run', ...dryCommand.slice(2)]).actionTaken, false);
+  assert.ok(!existsSync(dryDraft));
   writeFileSync(staged, '<html>同范围文案修订</html>');
   assert.equal(allowed(draft()).reviewStatus, 'reused');
   assert.equal(calls(), reviewCalls);
@@ -219,7 +262,7 @@ if (args[1] === 'view') {
   assert.deepEqual(JSON.parse(invalidHookInput.stdout), {});
   rmSync(join(state, `${requirement}.apply.approval.sig`));
   blocked(draft(), /approval\.sig/u);
-  console.info('通过：XXIE 双关卡、签名与证据隔离、同范围复用、提交和目标变更、显式 hook 拦截及入口独立阻断');
+  console.info('通过：已安装的经典 Apply 和 Artifacts 开工、受控生成与写入，XXIE 双关卡、签名与证据隔离、同范围复用、提交和目标变更、入口独立阻断');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

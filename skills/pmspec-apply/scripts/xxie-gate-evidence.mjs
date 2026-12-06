@@ -73,6 +73,25 @@ function reviewInstructions() {
   return [readFileSync(role, 'utf8'), readFileSync(guide, 'utf8'), reviewRole].join('\n\n');
 }
 
+function reviewFailure(result) {
+  for (const line of (result.stdout ?? '').split('\n')) {
+    let event, response;
+    try {
+      event = JSON.parse(line);
+      if (event.type !== 'error') continue;
+      response = JSON.parse(event.message);
+    } catch {
+      continue;
+    }
+    const { code, subreason } = response?.error ?? {};
+    if (Number.isInteger(response?.status) && typeof code === 'string' && /^[a-z0-9_]{1,64}$/u.test(code)) {
+      const detail = typeof subreason === 'string' && /^[a-z0-9_]{1,64}$/u.test(subreason) ? ` / ${subreason}` : '';
+      return `HTTP ${response.status} ${code}${detail}`;
+    }
+  }
+  return result.error?.code ?? result.status ?? '进程中断';
+}
+
 function runReview(claim, packet, approval, instructions, model) {
   const temp = mkdtempSync(join(tmpdir(), 'pmspec-xxie-review-'));
   try {
@@ -93,12 +112,12 @@ function runReview(claim, packet, approval, instructions, model) {
       '--disable', 'hooks', '--disable', 'multi_agent', '--disable', 'apps', '--disable', 'plugins',
       '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'approval_policy="never"',
       '-c', `developer_instructions=${JSON.stringify(instructions)}`, '--output-schema', schema,
-      '--output-last-message', response, '-'], {
+      '--output-last-message', response, '--json', '-'], {
       cwd: temp, input: request, encoding: 'utf8', timeout: 120_000, maxBuffer: 8 * 1024 * 1024,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     if (result.error || result.status !== 0) {
-      throw new Error(`XXIE 只读评审未完成（${result.error?.code ?? result.status ?? '进程中断'}）。`);
+      throw new Error(`XXIE 只读评审未完成（${reviewFailure(result)}）。`);
     }
     const review = JSON.parse(regularBytes(response));
     if (review.challenge !== challenge || !Array.isArray(review.findings) ||
@@ -142,12 +161,13 @@ function existingReceipt(repo, id, path) {
   return true;
 }
 
-export function authorize(repo, policy, context, { dryRun, refresh }) {
+export function authorize(repo, policy, context, { dryRun, requireKickoff = false, refresh }) {
   const approval = approvalFor(repo, policy, context);
   const instructions = reviewInstructions();
   const id = jsonDigest([approval.hash, digest(instructions), policy.reviewModel]);
   const path = join(repo.state, `review-${id}.json`);
   if (existingReceipt(repo, id, path)) return 'reused';
+  if (requireKickoff) throw new Error('缺少当前范围的 XXIE 开工通过记录。先执行 apply，再生成暂存原型。');
   if (dryRun) throw new Error('需要 XXIE 审阅，dry-run 没有发起评审。');
   runReview(context.claim, context.packet, approval, instructions, policy.reviewModel);
   const current = refresh();

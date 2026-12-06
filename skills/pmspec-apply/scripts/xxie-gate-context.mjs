@@ -8,9 +8,9 @@ const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export const jsonDigest = value => digest(JSON.stringify(value));
 
-export function exec(command, args, cwd) {
+export function exec(command, args, cwd, { timeout = 25_000 } = {}) {
   return execFileSync(command, args, {
-    cwd, encoding: 'utf8', timeout: 25_000, maxBuffer: 8 * 1024 * 1024,
+    cwd, encoding: 'utf8', timeout, maxBuffer: 8 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
   });
 }
