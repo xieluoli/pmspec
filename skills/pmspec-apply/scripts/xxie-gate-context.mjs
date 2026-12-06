@@ -65,8 +65,13 @@ export function projectPolicy(repo, name, { optional = false } = {}) {
     throw new Error('项目 Git 私有目录的 pmspec-xxie 信任配置缺失或权限不正确。');
   }
   const config = JSON.parse(regularBytes(join(repo.state, 'policy.json')));
+  if (config?.repository !== repo.id ||
+      (config.enabled !== undefined && typeof config.enabled !== 'boolean')) {
+    throw new Error('可信关卡配置与仓库不匹配，或 enabled 无效。');
+  }
+  if (config.enabled === false) return { name, disabled: true };
   const requirement = Object.hasOwn(config.requirements ?? {}, name) ? config.requirements[name] : null;
-  if (config.repository !== repo.id || typeof config.approverKey !== 'string' || !requirement) {
+  if (typeof config.approverKey !== 'string' || !requirement) {
     throw new Error('可信关卡配置与仓库或需求不匹配。');
   }
   const dependencies = requirement.dependencies ?? [];

@@ -20,4 +20,10 @@
 
 ## 合入 main
 
-启用 [XXIE 双关卡](xxie-gates.md)的项目在产品批准并核实当前提交的浏览器与独立审核证据后，使用 `merge-pr` 入口发起 GitHub 合入。其他 Git 承载方用 `merge` 核验当前提交和目标分支，再按仓库的合入流程处理。
+Codex 项目在用户同意发起合入、现版浏览器和独立审核通过后，从需求仓根目录使用 [XXIE 合入关](xxie-gates.md)。入口自动派发或复用命名审核，验证有效的人审签名、当前 PR head 和远端 main 后才提交 GitHub 合入请求。
+
+```sh
+node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs merge-pr "<需求名>" --workspace . --pr "<PR 编号>"
+```
+
+被阻断时报告原因并暂停合入。其他 Git 承载方可用 `merge` 核验当前提交和目标分支，再按仓库流程处理。

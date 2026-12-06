@@ -75,9 +75,18 @@ try {
   git('config', 'user.name', 'XXIE Test');
   git('config', 'user.email', 'xxie@example.invalid');
   git('remote', 'add', 'origin', 'https://github.com/example/library-prd.git');
+  write('.codex/config.toml', '[features]\nhooks = false\n');
+  write('.codex/hooks.json', '{"hooks":{"SessionStart":[]}}\n');
   const installArgs = [installer, '--host', 'codex', '--workspace', repo];
-  execFileSync(process.execPath, [...installArgs, '--check'], { cwd: repo });
-  execFileSync(process.execPath, installArgs, { cwd: repo });
+  const install = (...flags) => JSON.parse(execFileSync(process.execPath, [...installArgs, ...flags], { cwd: repo }));
+  assert.ok(install('--check').newFiles > 0);
+  assert.ok(!existsSync(cli));
+  const initialized = install();
+  assert.ok(initialized.newFiles > 0);
+  assert.equal(initialized.xxieGateProbe, 'node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs probe --workspace .');
+  assert.equal(install().newFiles, 0);
+  assert.equal(readFileSync(join(repo, '.codex/config.toml'), 'utf8'), '[features]\nhooks = false\n');
+  assert.equal(readFileSync(join(repo, '.codex/hooks.json'), 'utf8'), '{"hooks":{"SessionStart":[]}}\n');
   assert.match(readFileSync(join(repo, '.codex/agents/xxie.toml'), 'utf8'), /^name = "xxie"$/mu);
   for (const name of [requirement, 'return-a-book']) {
     write(`pmspec/changes/${name}/proposal.md`, '# 图书借阅\n已有目录可用于处理书籍。\n');
@@ -108,13 +117,26 @@ if (args[0] === 'ls-remote' && args.at(-1) === 'refs/heads/main') {
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('codex-cli test'); process.exit(0); }
+if (args.includes('--help')) {
+  console.log('--ignore-user-config --ephemeral --sandbox --output-schema --output-last-message');
+  process.exit(0);
+}
 assert.equal(args[0], 'exec');
 assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only');
-assert.equal(args[args.indexOf('--model') + 1], 'fixture-model');
-assert.ok(args.some(arg => arg.includes('XXIE 关卡审核者')));
+if (args.includes('--model')) assert.equal(args[args.indexOf('--model') + 1], 'fixture-model');
 assert.ok(args.includes('--ignore-user-config'));
+assert.ok(args.some(arg => arg.includes('spawn_agent') && arg.includes('agent_type')));
+const role = fs.readFileSync(JSON.parse(args.find(arg => arg.startsWith('agents.xxie.config_file=')).split('=')[1]), 'utf8');
+assert.match(role, /^name = "xxie"$/m);
+assert.match(role, /XXIE 关卡审核者/);
+assert.match(role, /multi_agent = false/);
+const challenge = role.match(/本次 challenge 为 ([0-9a-f]{36})/)[1];
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-fs.appendFileSync(process.env.GATE_REVIEW_LOG, JSON.stringify(input.claim) + '\\n');
+assert.ok(!JSON.stringify(input).includes(challenge));
+assert.ok(!args.some(arg => arg.includes(challenge)));
+if (input.probe) assert.match(input.packet.proposal, /虚构图书馆/);
+else fs.appendFileSync(process.env.GATE_REVIEW_LOG, JSON.stringify(input.claim) + '\\n');
 const decision = process.env.GATE_FIXTURE_DECISION;
 if (decision === 'offline') process.exit(9);
 if (decision === 'model-unavailable') {
@@ -124,7 +146,7 @@ if (decision === 'model-unavailable') {
   process.exit(1);
 }
 fs.writeFileSync(args[args.indexOf('--output-last-message') + 1], JSON.stringify({
-  challenge: decision === 'bad-challenge' ? 'another-request' : input.challenge,
+  challenge: decision === 'bad-challenge' ? 'another-request' : challenge,
   decision: decision === 'block' ? 'block' : 'pass',
   findings: decision === 'block' ? ['审批范围待补齐'] : [],
 }));
@@ -140,6 +162,18 @@ if (args[1] === 'view') {
   fs.appendFileSync(process.env.GATE_MERGE_LOG, JSON.stringify(args) + '\\n');
 } else process.exit(5);
 `, { mode: 0o755 });
+
+  assert.equal(allowed(['probe']).liveReview, 'unchecked');
+  assert.equal(allowed(['probe', '--live']).liveReview, 'passed');
+  blocked(['probe', '--live'], /评审未完成/u, { GATE_FIXTURE_DECISION: 'offline' });
+  assert.ok(!readdirSync(state).some(file => file.startsWith('review-')));
+  const policyPath = join(state, 'policy.json');
+  const enabled = readFileSync(policyPath);
+  writeFileSync(policyPath, JSON.stringify({ repository: identity, enabled: false }));
+  assert.deepEqual(allowed(['apply', requirement]), { result: 'disabled', actionTaken: false });
+  blocked(kickoff(), /已关闭/u);
+  blocked(['merge-pr', requirement, '--pr', '41'], /已关闭/u);
+  writeFileSync(policyPath, enabled);
 
   blocked(kickoff(), /approval\.json/u);
   blocked(kickoff('pmspec-apply-artifacts', artifactsDraft), /approval\.json/u);

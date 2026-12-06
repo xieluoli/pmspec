@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  acquireInstallLock, blockedDirectory, collectSkills, findAgentNameConflicts, journalRelative, manifestRelative,
+  acquireInstallLock, blockedDirectory, codexGateProbe, collectSkills, findAgentNameConflicts, journalRelative, manifestRelative,
   packageRoots, parseManifest, skillNames, statIfPresent,
 } from './inventory.mjs';
 
@@ -26,7 +26,7 @@ if (!['claude', 'codex'].includes(options.host) || !options.workspace) {
 const workspace = resolve(options.workspace);
 const skillsRoot = fileURLToPath(new URL('../../', import.meta.url));
 const roots = packageRoots(skillsRoot, options.host);
-await collectSkills(skillsRoot, options.host);
+const packageFiles = await collectSkills(skillsRoot, options.host);
 const workspaceBlocker = await blockedDirectory(workspace);
 if (workspaceBlocker) throw new Error(`${workspaceBlocker.reason}：${workspaceBlocker.path}`);
 await lstat(workspace); // Both modes require an existing workspace.
@@ -187,6 +187,7 @@ console.info(JSON.stringify({
   manifest: manifestPath,
   newFiles,
   differences: { missing, conflicts, extra: extra.sort() },
+  xxieGateProbe: codexGateProbe(packageFiles),
   runtimeDiscovery: '未验证；需宿主技能发现与独立 Agent 冒烟',
 }, null, 2));
 if (blocked) {

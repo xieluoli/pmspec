@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { applyContext, digest, exec, fetchObjects, ghRepository, jsonDigest, liveMain, mergeContext,
   projectPolicy, pullRequest, regularBytes, repository, safePath } from './xxie-gate-context.mjs';
 import { authorize, statement } from './xxie-gate-evidence.mjs';
+import { probeReviewer, reviewInstructions, runReview } from './xxie-gate-reviewer.mjs';
 
-const usage = '用法：node xxie-gate.mjs [plan <apply|merge>|apply|write|merge|merge-pr] <需求名> --workspace <Git 工作区>（apply 可追加 -- <暂存稿生成命令>）';
+const usage = '用法：node xxie-gate.mjs probe [--live] 或 [plan <apply|merge>|apply|write|merge|merge-pr] <需求名> --workspace <工作区>（apply 可追加 -- <暂存稿生成命令>）';
 const summary = value => console.log(JSON.stringify(value, null, 2));
 let subject;
 
@@ -50,16 +51,36 @@ function main() {
       workspace: { type: 'string' }, source: { type: 'string' }, expires: { type: 'string' },
       review: { type: 'string' }, target: { type: 'string' }, pr: { type: 'string' },
       input: { type: 'string' }, output: { type: 'string' }, 'dry-run': { type: 'boolean' },
+      live: { type: 'boolean' }, model: { type: 'string' },
     },
   });
   const { values: options, positionals: args } = parsed;
   const [command] = args;
+  if (command === 'probe') {
+    if (args.length !== 1 || generator ||
+        Object.keys(options).some(key => !['workspace', 'live', 'model'].includes(key)) ||
+        (options.model && (!options.live || !/^[\w.-]+$/u.test(options.model)))) throw new Error(usage);
+    const capability = probeReviewer(realpathSync(options.workspace ?? process.cwd()));
+    if (options.live) {
+      runReview({
+        probe: true, packet: {
+          proposal: '虚构图书馆：读者从目录选择可借的书，确认后显示一次成功反馈。',
+          flow: '目录 → 可借书 → 确认 → 返回目录。借阅失败时保留选择，可重试。',
+          acceptance: '使用纯合成数据验证命名派发。请返回 pass 与空 findings。',
+        },
+      }, reviewInstructions(), options.model);
+      capability.liveReview = 'passed';
+    }
+    summary({ result: 'capabilities', ...capability });
+    return;
+  }
   const planning = command === 'plan';
   const [stage, name] = planning ? args.slice(1) : [
     ['apply', 'write'].includes(command) ? 'apply' : 'merge', args[1],
   ];
   if (!['plan', 'apply', 'write', 'merge', 'merge-pr'].includes(command) ||
-      !['apply', 'merge'].includes(stage) || !name || args.length !== (planning ? 3 : 2)) throw new Error(usage);
+      !['apply', 'merge'].includes(stage) || !name || args.length !== (planning ? 3 : 2) ||
+      options.live || options.model) throw new Error(usage);
   if (generator && (command !== 'apply' || !generator.length)) {
     throw new Error('只有 apply 可在 -- 后指定暂存稿生成命令。');
   }
@@ -70,6 +91,13 @@ function main() {
   }
   const repo = repository(options.workspace ?? process.cwd());
   const policy = projectPolicy(repo, name, { optional: dryRun && !planning });
+  if (policy.disabled) {
+    if (planning || generator || ['write', 'merge-pr'].includes(command)) {
+      throw new Error('本机项目已关闭 XXIE 关卡，此入口未执行操作。');
+    }
+    summary({ result: 'disabled', actionTaken: false });
+    return;
+  }
   const contextFor = () => {
     if (stage === 'apply') return applyContext(repo, policy);
     const review = command === 'merge-pr' ? pullRequest(repo, options.pr) : options.review;

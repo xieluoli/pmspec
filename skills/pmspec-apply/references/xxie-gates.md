@@ -1,6 +1,15 @@
 # XXIE 项目关卡
 
-在启用关卡的 Git 工作区，两个 Apply 技能共用 [可执行入口](../scripts/xxie-gate.mjs)。入口启动一个使用 [XXIE 角色](../../pmspec-propose/references/xxie.md)和[经验本](../../pmspec-propose/references/xxie-guide.md)的独立只读 Codex 进程。浏览器实测与 `prototype-review` 仍按[运行契约](runtime.md)分别完成。
+Codex 项目的两个 Apply 技能共用[关卡入口](../scripts/xxie-gate.mjs)。入口收到有效人审并确认需要新审阅后，启动隔离的只读 Codex 派发会话。该会话通过 Codex 子 Agent 调用派发名为 `xxie` 的独立审核角色，按[经验本](../../pmspec-propose/references/xxie-guide.md)审阅本次资料。通过结果须带回只有本次命名审核角色收到的校验值。浏览器实测与 `prototype-review` 仍按[运行契约](runtime.md)分别完成。
+
+项目 Init 和 Update 安装或更新 `.codex/agents/xxie.toml`、共用关卡脚本与 hook 模板。更新遇到套件文件与项目定制冲突时保留文件并列出差异。项目或全局的 Codex 配置、已有 hooks 以及 Git 私有信任配置独立维护。
+
+```sh
+node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs probe --workspace .
+node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs probe --workspace . --live
+```
+
+第一个命令检查项目角色和当前 CLI 能力。第二个命令仅用虚构图书馆需求检查命名派发，可加 `--model` 指定当前账号允许的模型。探测不会生成批准或复用记录。受支持的环境需要当前 Codex CLI、可用的登录会话以及支持命名子 Agent 的模型。
 
 ## 项目信任配置
 
@@ -17,7 +26,7 @@
 }
 ```
 
-登记会影响验收的工作区相对路径，例如真实代码入口和设计基线。关卡另行绑定 `AGENTS.md`、`DESIGN.md` 和 `pmspec/project.md`。配置、审批密钥和本地执行账号共同构成本机信任边界。可修改本机 Git 私有状态或可执行程序的账号需要受信任。使用经核验的 PMSpec 安装和 `codex` 可执行程序。按实际登录账号填写 `reviewModel`。省略时采用隔离实例的 CLI 内置默认模型，该实例跳过用户配置。
+登记会影响验收的工作区相对路径，例如真实代码入口和设计基线。关卡另行绑定 `AGENTS.md`、`DESIGN.md` 和 `pmspec/project.md`。使用可信检出中的 PMSpec 和系统已有的 `codex` 可执行程序，在执行前核对待审分支涉及本机工具的变更。配置、审批密钥和本机执行账号共同构成信任边界。按实际登录账号填写 `reviewModel`。省略时采用隔离实例的 CLI 内置默认模型，该实例跳过用户配置。维护者可以在这个 Git 私有的 `policy.json` 中明确设置 `"enabled": false`，此时入口只报告停用，生成、写入和合入命令不会执行。缺可信配置、缺签名或评审服务不可用时，关卡阻断。
 
 可选用[项目 hook 模板](../assets/xxie-gate-hooks.json)与现有 `.codex/hooks.json` 合并，在 Codex 的 hook 管理界面核对项目来源和命令后信任。使用链接工作树时，以该工作目录的实际 hook 来源和命中记录为准，主检出可能提供它的 hook 配置。模板对明确识别的原型 `apply_patch` 写入以及将需求 PR 合入 `main` 的直接 `gh pr merge` 返回拒绝。其他编辑继续走正常工具流程。原生 `agent` handler 会被跳过，且 `PreToolUse` 错误或超时可能放行，因此实际写入与合入检查由入口提供。GitHub 网页、任意 shell 写入、其它客户端和远端直接操作需要各自的强制边界。仓库级保证由受保护的服务端检查与合并队列提供。 [Codex hooks 文档](https://learn.chatgpt.com/docs/hooks)
 

@@ -3,7 +3,8 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  acquireInstallLock, collectPackage, findAgentNameConflicts, inspectInstallLock, isManagedTarget, manifestRelative, parseManifest,
+  acquireInstallLock, codexGateProbe, collectPackage, findAgentNameConflicts, inspectInstallLock, isManagedTarget,
+  manifestRelative, parseManifest,
 } from '../../pmspec-init/scripts/inventory.mjs';
 import { hash, planFiles } from './plan.mjs';
 import { applyJournaled, equalState, hasJournal, inspectTarget, recoverJournal } from './transaction.mjs';
@@ -123,7 +124,7 @@ async function reconcile(workspace, options, temp) {
   console.info(JSON.stringify({
     host, workspace, check: Boolean(options.check), previousRevision: current.revision ?? baselineRevision ?? null, revision,
     applied: !options.check && !conflicts.length,
-    differences, manifestChanged, conflicts,
+    differences, manifestChanged, conflicts, xxieGateProbe: codexGateProbe(incoming),
   }, null, 2));
   if (conflicts.length) process.exitCode = 1;
 }

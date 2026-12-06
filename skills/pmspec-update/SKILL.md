@@ -23,6 +23,8 @@ node "<UPDATE_DIR>/scripts/update.mjs" --host codex --workspace "<需求仓>" --
 
 旧安装缺清单且存在差异时，使用 `--baseline <旧版 PMSpec Git 工作区>` 核对可信的旧版文件，仅采用可核对的字节。尚未安装本技能的 workspace 可直接用可信新版中的脚本启动迁移。
 
+Codex 项目升级后运行结果中的 `xxieGateProbe`，检查[双关卡](../pmspec-apply/references/xxie-gates.md)角色和入口。项目已有 hook、信任决定和 Git 私有策略留在原位置。再次运行升级时可用差异报告核对已安装状态。
+
 用户要求回退时，用 `--source` 指向可信的上一版提交检出，按相同预检执行。回退到记录中的旧版迁移基线时，使用原提交，并恢复迁移前存在的套件文件。回退任务只处理套件和结果核验。以回退后的安装记录汇报版本，即使旧版缺少本技能或项目维护资料也到此结束。
 
 ## 维护模块团队

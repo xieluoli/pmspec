@@ -57,6 +57,8 @@ try {
     await write(join(directory, 'skills', obsolete), '# 旧版示例\n');
     await write(join(directory, 'skills', toDirectory), '原始文件\n');
     await write(join(directory, 'skills', toFile, 'subdirectory', 'previous.md'), '原始目录内容\n');
+    await rm(join(directory, 'skills/pmspec-apply/scripts/xxie-gate.mjs'));
+    await rm(join(directory, 'skills/pmspec-apply/scripts/xxie-gate-reviewer.mjs'));
   });
   const next = await snapshot('next', async directory => {
     await write(join(directory, 'skills', skill), changed);
@@ -82,6 +84,14 @@ try {
     const installedToDirectory = join(workspace, skillRoot, toDirectory);
     const manifest = join(workspace, `pmspec/.pmspec-install-${host}.json`);
     await write(projectAgent, '项目定制角色\n');
+    const projectHooks = join(workspace, '.codex/hooks.json');
+    const projectConfig = join(workspace, '.codex/config.toml');
+    const optOut = join(workspace, '.git/pmspec-xxie/policy.json');
+    if (host === 'codex') {
+      await write(projectHooks, '{"hooks":{"SessionStart":[]}}\n');
+      await write(projectConfig, '[features]\nhooks = false\n');
+      await write(optOut, '{"repository":"github.com/example/fixture","enabled":false}\n');
+    }
     const planned = update(newScript, workspace, host, previous, '--check');
     assert.equal(planned.status, 0, planned.stderr);
     assert.equal(planned.report.revision, previous.revision);
@@ -94,6 +104,7 @@ try {
     assert.equal(installed.status, 0, installed.stderr);
     const initialManifest = JSON.parse(await readFile(manifest, 'utf8'));
     assert.equal(initialManifest.revision, previous.revision);
+    assert.equal(installed.report.xxieGateProbe, undefined);
     assert.equal(initialManifest.files[`${skillRoot}/${skill}`], createHash('sha256').update(text).digest('hex'));
 
     await write(installedSkill, '# 项目局部定制\n');
@@ -127,6 +138,15 @@ try {
     assert.equal(upgrade.status, 0, upgrade.stderr);
     assert.equal(upgrade.report.previousRevision, previous.revision);
     assert.equal(upgrade.report.revision, next.revision);
+    if (host === 'codex') {
+      assert.equal(upgrade.report.xxieGateProbe, 'node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs probe --workspace .');
+      assert.ok(upgrade.report.differences.some(change => change.path.endsWith('/xxie-gate-reviewer.mjs')));
+      assert.equal(await readFile(projectHooks, 'utf8'), '{"hooks":{"SessionStart":[]}}\n');
+      assert.equal(await readFile(projectConfig, 'utf8'), '[features]\nhooks = false\n');
+      assert.equal(await readFile(optOut, 'utf8'), '{"repository":"github.com/example/fixture","enabled":false}\n');
+    } else {
+      assert.equal(upgrade.report.xxieGateProbe, undefined);
+    }
     assert.equal(await readFile(installedSkill, 'utf8'), changed);
     assert.equal((await stat(installedSkill)).mode & 0o777, 0o600);
     assert.equal(await readFile(installedToFile, 'utf8'), '新版文件\n');

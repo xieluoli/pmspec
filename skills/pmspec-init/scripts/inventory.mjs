@@ -17,6 +17,14 @@ export function journalRelative(host) {
   return `pmspec/.pmspec-update-${host}.journal`;
 }
 
+export function codexGateProbe(files) {
+  const gate = '.agents/skills/pmspec-apply/scripts/xxie-gate.mjs';
+  const reviewer = '.agents/skills/pmspec-apply/scripts/xxie-gate-reviewer.mjs';
+  if (files.has(gate) && files.has(reviewer) && files.has('.codex/agents/xxie.toml')) {
+    return `node ${gate} probe --workspace .`;
+  }
+}
+
 export function isManagedTarget(path, host) {
   if (path.includes('\\') || path.includes('\0')) return false;
   const parts = path.split('/');
@@ -405,6 +413,13 @@ async function validateSources(skillsRoot, legacy) {
           !(await statIfPresent(join(directory, helper)))?.isFile()) {
         invalidSources.push('pmspec-update/scripts/' + helper);
       }
+    }
+    const gateDirectory = join(skillsRoot, 'pmspec-apply/scripts');
+    const gate = join(gateDirectory, 'xxie-gate.mjs');
+    if ((await statIfPresent(gate))?.isFile() &&
+        (await readFile(gate, 'utf8')).includes('./xxie-gate-reviewer.mjs') &&
+        !(await statIfPresent(join(gateDirectory, 'xxie-gate-reviewer.mjs')))?.isFile()) {
+      invalidSources.push('pmspec-apply/scripts/xxie-gate-reviewer.mjs');
     }
   }
   if (invalidSources.length) throw new Error(`来源不完整：\n${invalidSources.join('\n')}`);

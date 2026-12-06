@@ -11,13 +11,13 @@ Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-a
 
 ## 原型开工关
 
-启用 [XXIE 双关卡](../pmspec-apply/references/xxie-gates.md)的项目从需求仓根目录先运行开工命令。
+Codex 进入本技能时，从需求仓根目录先运行 [XXIE 开工关](../pmspec-apply/references/xxie-gates.md)。这一步先于设计、套模板、生成首份画板或分派。
 
 ```sh
 node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs apply "<需求名>" --workspace .
 ```
 
-收到 `eligible` 后才分派或生成画板。受信生成脚本可接在开工命令的 `--` 后，由关卡通过后启动。先暂存 HTML，再用与经典 Apply 共用的 `write` 写入需求的 `prototypes/`。
+收到 `eligible` 后才分派或生成画板。命名 XXIE 由入口派发。受信生成脚本可接在开工命令的 `--` 后，由关卡通过后启动。先暂存 HTML，再用与经典 Apply 共用的 `write` 写入需求的 `prototypes/`。收到 `blocked` 时停在开工关并报告原因。可信本机策略明确关闭时，`disabled` 表示使用该项目原有的人工开工安排。
 
 ## 先走一遍用户流程
 
