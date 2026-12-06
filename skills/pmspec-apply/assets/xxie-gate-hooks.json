@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(apply_patch|Bash|exec_command|shell_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agents/skills/pmspec-apply/scripts/xxie-gate-hook.mjs\"",
+            "timeout": 32,
+            "statusMessage": "Checking PMSpec XXIE entry"
+          }
+        ]
+      }
+    ]
+  }
+}

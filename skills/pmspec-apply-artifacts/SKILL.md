@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-apply-artifacts 需求名`。从 `$ARGUMENTS` 或自然语言读取需求名。阶段由用户选择；明确指定经典排版时用 [pmspec-apply](../pmspec-apply/SKILL.md)。
 
+启用 [XXIE 双关卡](../pmspec-apply/references/xxie-gates.md)的项目使用与经典 Apply 相同的 `apply` 和 `write` 入口。分派或生成画板前执行开工关，先暂存 HTML，再用受检入口写入需求的 `prototypes/`。
+
 ## 先走一遍用户流程
 
 从第一稿起按[最终用户看到的页面](../pmspec-apply/references/annotations.md)绘制。产品画布使用正式界面文案，本次立项的功能规则写在对应组件的旁注。
