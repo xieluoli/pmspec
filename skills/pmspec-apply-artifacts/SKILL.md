@@ -11,13 +11,28 @@ Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-a
 
 ## 原型开工关
 
-Codex 进入本技能时，从需求仓根目录先运行 [XXIE 开工关](../pmspec-apply/references/xxie-gates.md)。这一步先于设计、套模板、生成首份画板或分派。
+Codex 从需求仓根目录先检查 [XXIE 项目关卡](../pmspec-apply/references/xxie-gates.md)。在设计、套模板、生成首稿或分派之前执行下列入口。
 
 ```sh
-node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs apply "<需求名>" --workspace .
+if xxie_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+  xxie_state="$xxie_common/pmspec-xxie"
+  if [ -L "$xxie_state" ] || { [ -e "$xxie_state" ] && [ ! -d "$xxie_state" ]; }; then
+    printf '%s\n' 'XXIE 私有配置目录无效。' >&2
+    exit 2
+  elif [ -e "$xxie_state/enforced.json" ] || [ -L "$xxie_state/enforced.json" ]; then
+    node "$xxie_state/engine/xxie-gate.mjs" apply "<需求名>" --workspace .
+  else
+    printf '%s\n' '{"result":"unmanaged","actionTaken":false}'
+  fi
+elif [ -e .git ] || [ -L .git ]; then
+  printf '%s\n' '无法核实需求仓 Git 私有目录。' >&2
+  exit 2
+else
+  printf '%s\n' '{"result":"unmanaged","actionTaken":false}'
+fi
 ```
 
-收到 `eligible` 后才分派或生成画板。命名 XXIE 由入口派发。受信生成脚本可接在开工命令的 `--` 后，由关卡通过后启动。先暂存 HTML，再用与经典 Apply 共用的 `write` 写入需求的 `prototypes/`。收到 `blocked` 时停在开工关并报告原因。可信本机策略明确关闭时，`disabled` 表示使用该项目原有的人工开工安排。
+收到 `eligible` 后才开始获准的工作。先生成暂存稿，再用同一私有入口的 `write` 写入 `prototypes/`。同一范围的小改复用有效开工证据。收到 `unmanaged` 时明确标记非受管并按项目原人工批准流程继续。其余报错时停在开工关并报告原因。
 
 ## 先走一遍用户流程
 

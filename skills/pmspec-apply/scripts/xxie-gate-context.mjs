@@ -1,21 +1,24 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readFileSync, readdirSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
-const mainRef = 'refs/heads/main';
-const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+export const commitPattern = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export const jsonDigest = value => digest(JSON.stringify(value));
+const baseDependencies = ['AGENTS.md', 'DESIGN.md', 'pmspec/project.md'];
+const maxExcerptBytes = 8192;
+const sensitivePath = /(?:^|\/)(?:\.env[^/]*|\.codex|\.agents|secrets?|credentials?)(?:\/|$)|\.(?:pem|key|p12|pfx|keystore)$/iu;
+const sensitiveText = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_[\w]+|sk-(?:proj-)?[\w-]{12,}|AKIA[A-Z0-9]{16})\b|(?:password|api[_ -]?key|(?:access|refresh)[_ -]?token|secret)\s*[:=]\s*["']?[A-Za-z0-9_.$/+%-]{6,}/iu;
 
-export function exec(command, args, cwd, { timeout = 25_000 } = {}) {
+export function exec(command, args, cwd, { timeout = 25_000, encoding = 'utf8' } = {}) {
   return execFileSync(command, args, {
-    cwd, encoding: 'utf8', timeout, maxBuffer: 8 * 1024 * 1024,
+    cwd, encoding, timeout, maxBuffer: 8 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
   });
 }
 
-export const git = (root, ...args) => exec('git', args, root);
+export const git = (root, ...args) => exec('git', ['--no-replace-objects', ...args], root);
 
 export function relativePath(path) {
   if (typeof path !== 'string' || !path || isAbsolute(path) || /[\\\u0000-\u001f]/u.test(path) ||
@@ -30,102 +33,126 @@ export function safePath(root, relative) {
   for (const part of relativePath(relative).split('/')) {
     path = join(path, part);
     const stat = lstatSync(path, { throwIfNoEntry: false });
-    if (stat?.isSymbolicLink()) throw new Error(`关卡路径包含符号链接：${relative}`);
+    if (stat?.isSymbolicLink()) throw new Error('关卡路径包含符号链接：' + relative);
   }
   return path;
 }
 
-export function regularBytes(path) {
-  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) {
-    throw new Error(`需要可读的普通文件：${path}`);
+export function regularBytes(path, limit = Infinity) {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat?.isFile()) throw new Error('需要可读的普通文件：' + path);
+  if (stat.size > limit) throw new Error('文件超过允许大小。');
+  const bytes = readFileSync(path);
+  if (bytes.length > limit) throw new Error('文件超过允许大小。');
+  return bytes;
+}
+
+export function safeReviewText(bytes, limit = maxExcerptBytes) {
+  if (bytes.length > limit) throw new Error('评审文本超过允许大小。');
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {
+    throw new Error('评审摘录必须为 UTF-8 文本。');
   }
-  return readFileSync(path);
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(text) || sensitiveText.test(text)) {
+    throw new Error('评审文本含二进制内容或疑似密钥。');
+  }
+  return text;
 }
 
-function repositoryId(url) {
-  const match = url.match(/^(?:(?:https:\/\/|ssh:\/\/git@)([\w.-]+)\/|git@([\w.-]+):)([\w.-]+\/[\w.-]+)\/?$/u);
-  if (!match) throw new Error('关卡需要可识别的 HTTPS 或 SSH origin 仓库。');
-  return `${(match[1] || match[2]).toLowerCase()}/${match[3].replace(/\.git$/u, '')}`;
-}
-
-export function repository(workspace) {
-  const root = realpathSync(git(realpathSync(workspace), 'rev-parse', '--show-toplevel').trim());
+export function gitWorkspace(workspace) {
+  const current = realpathSync(workspace);
+  let root;
+  try {
+    root = realpathSync(git(current, 'rev-parse', '--show-toplevel').trim());
+  } catch (error) {
+    if (error.status === 128 && /not a git repository/i.test(error.stderr ?? '')) return null;
+    throw error;
+  }
   const common = realpathSync(resolve(root, git(root, 'rev-parse', '--git-common-dir').trim()));
-  const id = repositoryId(git(root, 'remote', 'get-url', 'origin').trim());
-  return { root, id, state: join(common, 'pmspec-xxie') };
+  return { root, state: join(common, 'pmspec-xxie') };
 }
 
-export function projectPolicy(repo, name, { optional = false } = {}) {
-  if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]{0,127}$/u.test(name ?? '')) {
-    throw new Error('需求名必须是单一目录名。');
+export function gitRemote(repo, remote) {
+  if (typeof remote !== 'string' || !/^[a-zA-Z0-9][\w.-]*$/u.test(remote)) throw new Error('远端名称无效。');
+  const urls = git(repo.root, 'remote', 'get-url', '--all', remote).trim().split('\n');
+  const [url] = urls;
+  const match = /^(?:(?:https:\/\/|ssh:\/\/[\w.-]+@)([\w.-]+(?::[0-9]+)?)\/|[\w.-]+@([\w.-]+):)([\w.-]+(?:\/[\w.-]+)+)\/?$/u.exec(url);
+  if (urls.length !== 1 || !match || match[3].split('/').some(part => part === '.' || part === '..')) {
+    throw new Error('配置的远端须是唯一、可识别且不带凭据的 HTTPS 或 SSH 仓库。');
   }
-  const state = lstatSync(repo.state, { throwIfNoEntry: false });
-  if (!state && optional) return { name, directory: `pmspec/changes/${name}`, dependencies: [] };
-  if (!state?.isDirectory() || state.mode & 0o077) {
-    throw new Error('项目 Git 私有目录的 pmspec-xxie 信任配置缺失或权限不正确。');
-  }
-  const config = JSON.parse(regularBytes(join(repo.state, 'policy.json')));
-  if (config?.repository !== repo.id ||
-      (config.enabled !== undefined && typeof config.enabled !== 'boolean')) {
-    throw new Error('可信关卡配置与仓库不匹配，或 enabled 无效。');
-  }
-  if (config.enabled === false) return { name, disabled: true };
-  const requirement = Object.hasOwn(config.requirements ?? {}, name) ? config.requirements[name] : null;
-  if (typeof config.approverKey !== 'string' || !requirement) {
-    throw new Error('可信关卡配置与仓库或需求不匹配。');
-  }
-  const dependencies = requirement.dependencies ?? [];
-  if (!Array.isArray(dependencies)) throw new Error('dependencies 必须是相关文件或目录的列表。');
-  if (config.reviewModel !== undefined &&
-      (typeof config.reviewModel !== 'string' || !/^[\w.-]+$/u.test(config.reviewModel))) {
-    throw new Error('reviewModel 须为当前 Codex 账号可用的模型名称。');
-  }
-  return {
-    name, directory: `pmspec/changes/${name}`, approverKey: config.approverKey,
-    reviewModel: config.reviewModel ?? null,
-    dependencies: [...new Set(dependencies.map(relativePath))].sort(),
-  };
+  return (match[1] || match[2]).toLowerCase() + '/' + match[3].replace(/\.git$/u, '');
 }
 
-const baseDependencies = ['AGENTS.md', 'DESIGN.md', 'pmspec/project.md'];
+export function liveTarget(repo, policy) {
+  const result = git(repo.root, 'ls-remote', '--exit-code', '--refs', policy.remote, policy.targetRef).trim();
+  const [sha, ref] = result.split('\t');
+  if (ref !== policy.targetRef || !commitPattern.test(sha)) throw new Error('无法核实配置的远端目标分支。');
+  return sha;
+}
 
-function workingFingerprint(root, name, readInputs) {
+function hashFile(path) {
+  const hash = createHash('sha256');
+  const buffer = Buffer.alloc(65536);
+  const fd = openSync(path, 'r');
+  try {
+    for (let size; (size = readSync(fd, buffer, 0, buffer.length, null)); ) hash.update(buffer.subarray(0, size));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+function workingFingerprint(root, name) {
   const path = safePath(root, name);
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return null;
-  if (stat.isFile()) {
-    const bytes = readFileSync(path);
-    const hash = digest(bytes);
-    readInputs.push({ path: name, hash, text: bytes.includes(0) ? null : bytes.toString('utf8') });
-    return hash;
-  }
+  if (stat.isFile()) return hashFile(path);
   if (stat.isDirectory()) {
-    return readdirSync(path).sort().map(entry => [entry, workingFingerprint(root, `${name}/${entry}`, readInputs)]);
+    return readdirSync(path).sort().map(entry => [entry, workingFingerprint(root, name + '/' + entry)]);
   }
-  throw new Error(`不支持的相关输入：${name}`);
+  throw new Error('不支持的相关输入：' + name);
+}
+
+const dependencies = policy => [...new Set([...baseDependencies, ...policy.dependencies])].sort();
+const scopeFiles = policy => ['proposal.md', 'mindline.md'].map(name => policy.directory + '/' + name);
+
+function selectedExcerpts(paths, read) {
+  let size = 0;
+  return paths.map(path => {
+    if (sensitivePath.test(path)) throw new Error('评审披露路径涉及凭据或工具配置。');
+    const bytes = read(path);
+    size += bytes.length;
+    if (size > 16_384) throw new Error('评审摘录合计超过 16 KiB。');
+    return { path, text: safeReviewText(bytes), hash: digest(bytes) };
+  });
 }
 
 export function applyContext(repo, policy) {
-  const docs = ['proposal.md', 'mindline.md'].map(name => {
-    const path = `${policy.directory}/${name}`;
-    const bytes = regularBytes(safePath(repo.root, path));
-    return { path, hash: digest(bytes), text: bytes.toString('utf8') };
+  const paths = scopeFiles(policy);
+  const inputs = paths.map(path => {
+    const file = safePath(repo.root, path);
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error('缺少普通的范围文件：' + path);
+    return [path, hashFile(file)];
   });
-  const paths = [...new Set([...baseDependencies, ...policy.dependencies])].sort();
-  const readInputs = [];
-  const inputs = paths.map(path => [path, workingFingerprint(repo.root, path, readInputs)]);
-  const scope = jsonDigest([docs.map(({ path, hash }) => [path, hash]), inputs]);
+  const deps = dependencies(policy).map(path => [path, workingFingerprint(repo.root, path)]);
+  const excerpts = selectedExcerpts(policy.disclosure, path => regularBytes(safePath(repo.root, path), maxExcerptBytes));
   return {
-    claim: { stage: 'apply', repository: repo.id, requirement: policy.name, scope },
-    packet: { docs: docs.map(({ path, text }) => ({ path, text })), inputs: readInputs },
+    claim: {
+      stage: 'apply', repository: repo.id, requirement: policy.name,
+      scope: jsonDigest([inputs, deps]), disclosure: excerpts.map(({ path, hash }) => [path, hash]),
+    },
+    excerpts,
   };
 }
 
 function exactCommit(repo, value) {
-  if (!commitPattern.test(value ?? '') || git(repo.root, 'rev-parse', '--verify', `${value}^{commit}`).trim() !== value) {
-    throw new Error('需要完整且可读的 Git 提交 SHA。');
+  if (!commitPattern.test(value ?? '')) throw new Error('需要完整的 Git 提交 SHA。');
+  try {
+    if (git(repo.root, 'rev-parse', '--verify', value + '^{commit}').trim() === value) return value;
+  } catch (error) {
+    if (error.status !== 128) throw error;
   }
-  return value;
+  throw new Error('本机缺少对应 Git 提交对象。先从可信远端取回，再运行关卡。');
 }
 
 export function isAncestor(repo, ancestor, descendant) {
@@ -138,16 +165,21 @@ export function isAncestor(repo, ancestor, descendant) {
   }
 }
 
-export function liveMain(repo) {
-  const result = git(repo.root, 'ls-remote', '--exit-code', '--refs', 'origin', mainRef).trim();
-  const [sha, ref] = result.split('\t');
-  if (ref !== mainRef || !commitPattern.test(sha)) throw new Error('无法核实远端 main。');
-  return sha;
+export function gitScope(repo, policy, target) {
+  const paths = [...new Set([...scopeFiles(policy), ...policy.deliveryPaths.map(path => path.replace(/\/$/u, '')), ...dependencies(policy), ...policy.disclosure])].sort();
+  return jsonDigest([paths, git(repo.root, '--literal-pathspecs', 'ls-tree', '-z', exactCommit(repo, target), '--', ...paths)]);
 }
 
-export function gitScope(repo, policy, target) {
-  const paths = [...new Set([policy.directory, ...baseDependencies, ...policy.dependencies])].sort();
-  return jsonDigest([paths, git(repo.root, '--literal-pathspecs', 'ls-tree', '-z', exactCommit(repo, target), '--', ...paths)]);
+function requireBlob(repo, commit, path) {
+  const treeEntry = git(repo.root, '--literal-pathspecs', 'ls-tree', commit, '--', path);
+  if (!/^100(?:644|755) blob /u.test(treeEntry)) throw new Error('评审稿缺少普通文件：' + path);
+  return commit + ':' + path;
+}
+
+function excerptAt(repo, commit, path) {
+  const blob = requireBlob(repo, commit, path);
+  if (Number(git(repo.root, 'cat-file', '-s', blob).trim()) > maxExcerptBytes) throw new Error('评审摘录超过允许大小。');
+  return exec('git', ['--no-replace-objects', 'cat-file', 'blob', blob], repo.root, { encoding: 'buffer' });
 }
 
 export function mergeContext(repo, policy, review, target) {
@@ -156,46 +188,18 @@ export function mergeContext(repo, policy, review, target) {
   const ancestor = git(repo.root, 'merge-base', target, review).trim();
   const changes = git(repo.root, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '-z',
     ancestor, review).split('\0').filter(Boolean);
-  if (!changes.length || changes.some(path => !path.startsWith(`${policy.directory}/`))) {
-    throw new Error('评审提交须有改动，且改动必须属于当前需求目录。');
+  const allowed = path => policy.deliveryPaths.some(rule => rule.endsWith('/') ? path.startsWith(rule) : path === rule);
+  if (!changes.length || changes.some(path => !allowed(path))) {
+    throw new Error('评审提交必须有改动，且仅涉及可信配置允许的交付路径。');
   }
-  const patch = git(repo.root, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', ancestor, review);
-  const docs = ['proposal.md', 'mindline.md'].map(name => {
-    const path = `${policy.directory}/${name}`;
-    const treeEntry = git(repo.root, '--literal-pathspecs', 'ls-tree', review, '--', path);
-    if (!/^100(?:644|755) blob /u.test(treeEntry)) throw new Error(`评审稿缺少普通文件：${path}`);
-    return { path, text: git(repo.root, 'show', `${review}:${path}`) };
-  });
+  for (const path of scopeFiles(policy)) requireBlob(repo, review, path);
+  const excerpts = selectedExcerpts(policy.disclosure, path => excerptAt(repo, review, path));
   return {
     claim: {
       stage: 'merge', repository: repo.id, requirement: policy.name, review,
-      target: { ref: mainRef, commit: target, scope: gitScope(repo, policy, target) },
+      target: { ref: policy.targetRef, commit: target, scope: gitScope(repo, policy, target) },
+      disclosure: excerpts.map(({ path, hash }) => [path, hash]),
     },
-    packet: { docs, changes, patch },
+    excerpts,
   };
-}
-
-export function ghRepository(repo) {
-  if (!repo.id.startsWith('github.com/')) throw new Error('此合入入口需要 GitHub origin。');
-  return repo.id.slice('github.com/'.length);
-}
-
-export function pullRequest(repo, number) {
-  if (!/^[1-9]\d*$/u.test(number ?? '')) throw new Error('使用明确的 GitHub PR 编号。');
-  const fields = 'state,isDraft,baseRefName,headRefOid';
-  const result = JSON.parse(exec('gh', ['pr', 'view', number, '--repo', ghRepository(repo), '--json', fields], repo.root));
-  if (result.state !== 'OPEN' || result.isDraft || result.baseRefName !== 'main' || !commitPattern.test(result.headRefOid)) {
-    throw new Error('PR 必须可审阅并以 main 为目标分支。');
-  }
-  return result.headRefOid;
-}
-
-export function fetchObjects(repo, target, review, number) {
-  const hasCommit = sha => {
-    try { return exactCommit(repo, sha) === sha; } catch { return false; }
-  };
-  const refs = [];
-  if (!hasCommit(target)) refs.push(mainRef);
-  if (number && !hasCommit(review)) refs.push(`refs/pull/${number}/head`);
-  if (refs.length) git(repo.root, 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', 'origin', ...refs);
 }

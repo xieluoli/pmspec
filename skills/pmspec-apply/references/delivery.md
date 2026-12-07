@@ -18,12 +18,14 @@
 2. 仅清理本次自建临时材料或获准删除的具体文件。先检查用途、归属、引用和未提交改动，保留他人内容、未确认的历史和项目级设计资产。必要规则合入提案或旁注，必需素材内嵌，修复获准范围内的引用后再移除。无删除授权时保留文件并继续交付；证据留存和原型审核分别核对。
 3. 清理后检查入口与资源可达。HTML 字节或相关依赖发生变化时补测并按审核契约处理；仅清理无关文件时可引用仍适用的原版本证据。汇报正式或候选入口、浏览器实测结果、独立审核状态与待人工验收项。额外的归档、提交、推送或部署按用户指令执行。
 
-## 合入 main
+## 合入目标分支
 
-Codex 项目在用户同意发起合入、现版浏览器和独立审核通过后，从需求仓根目录使用 [XXIE 合入关](xxie-gates.md)。入口自动派发或复用命名审核，验证有效的人审签名、当前 PR head 和远端 main 后才提交 GitHub 合入请求。
+受管 Codex 项目在用户同意发起合入、现版浏览器和独立审核通过后，从需求仓根目录使用 [XXIE 合入关](xxie-gates.md#合入预检与执行)。先预检确切评审提交、实际远端目标和签名证据。显式配置 GitHub 适配器的项目可再发起合入，入口派发或复用审核，并把预期 head 交给 GitHub。
 
 ```sh
-node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs merge-pr "<需求名>" --workspace . --pr "<PR 编号>"
+xxie_gate="$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie/engine/xxie-gate.mjs"
+node "$xxie_gate" preflight "<需求名>" --workspace . --review "$review_sha"
+node "$xxie_gate" merge-pr "<需求名>" --workspace . --pr "<PR 编号>"
 ```
 
-被阻断时报告原因并暂停合入。其他 Git 承载方可用 `merge` 核验当前提交和目标分支，再按仓库流程处理。
+非受管项目沿用原人工合入流程。受管项目被阻断时暂停，报告原因。自建 SCM 可执行预检和审核，实际合入须由项目另行接入的可信适配器与仓库权限处理。

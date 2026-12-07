@@ -87,10 +87,14 @@ try {
     const projectHooks = join(workspace, '.codex/hooks.json');
     const projectConfig = join(workspace, '.codex/config.toml');
     const optOut = join(workspace, '.git/pmspec-xxie/policy.json');
+    const enabledChoice = join(workspace, '.git/pmspec-xxie/enforced.json');
+    const customXXIE = join(workspace, '.codex/agents/xxie.toml');
+    const customRole = 'name = "xxie"\ndescription = "音序隔离样本"\ndeveloper_instructions = "保留既有试听路径。"\n';
     if (host === 'codex') {
       await write(projectHooks, '{"hooks":{"SessionStart":[]}}\n');
       await write(projectConfig, '[features]\nhooks = false\n');
       await write(optOut, '{"repository":"github.com/example/fixture","enabled":false}\n');
+      await write(enabledChoice, '{"fixture":"existing activation bytes"}\n');
     }
     const planned = update(newScript, workspace, host, previous, '--check');
     assert.equal(planned.status, 0, planned.stderr);
@@ -106,6 +110,7 @@ try {
     assert.equal(initialManifest.revision, previous.revision);
     assert.equal(installed.report.xxieGateProbe, undefined);
     assert.equal(initialManifest.files[`${skillRoot}/${skill}`], createHash('sha256').update(text).digest('hex'));
+    if (host === 'codex') await write(customXXIE, customRole);
 
     await write(installedSkill, '# 项目局部定制\n');
     const blocked = update(installedScript, workspace, host, next);
@@ -139,11 +144,14 @@ try {
     assert.equal(upgrade.report.previousRevision, previous.revision);
     assert.equal(upgrade.report.revision, next.revision);
     if (host === 'codex') {
-      assert.equal(upgrade.report.xxieGateProbe, 'node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs probe --workspace .');
+      assert.match(upgrade.report.xxieGateProbe, /pmspec-xxie\/engine\/xxie-gate\.mjs" probe --workspace \./u);
       assert.ok(upgrade.report.differences.some(change => change.path.endsWith('/xxie-gate-reviewer.mjs')));
+      assert.ok(upgrade.report.preserved.includes('.codex/agents/xxie.toml'));
+      assert.equal(await readFile(customXXIE, 'utf8'), customRole);
       assert.equal(await readFile(projectHooks, 'utf8'), '{"hooks":{"SessionStart":[]}}\n');
       assert.equal(await readFile(projectConfig, 'utf8'), '[features]\nhooks = false\n');
       assert.equal(await readFile(optOut, 'utf8'), '{"repository":"github.com/example/fixture","enabled":false}\n');
+      assert.equal(await readFile(enabledChoice, 'utf8'), '{"fixture":"existing activation bytes"}\n');
     } else {
       assert.equal(upgrade.report.xxieGateProbe, undefined);
     }

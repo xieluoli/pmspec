@@ -1,80 +1,81 @@
 # XXIE 项目关卡
 
-Codex 项目的两个 Apply 技能共用[关卡入口](../scripts/xxie-gate.mjs)。入口收到有效人审并确认需要新审阅后，启动隔离的只读 Codex 派发会话。该会话通过 Codex 子 Agent 调用派发名为 `xxie` 的独立审核角色，按[经验本](../../pmspec-propose/references/xxie-guide.md)审阅本次资料。通过结果须带回只有本次命名审核角色收到的校验值。浏览器实测与 `prototype-review` 仍按[运行契约](runtime.md)分别完成。
+安装 PMSpec 后，项目默认沿用人工批准及原来的交付流程，状态为 `unmanaged`。项目维护者可以为 Codex 明确启用双关卡。启用后，经典 Apply 与 Artifacts 使用同一开工入口，并在草稿生成、分派及正式写入前检查。浏览器实测和独立 `prototype-review` 继续按[运行契约](runtime.md)完成。
 
-项目 Init 和 Update 安装或更新 `.codex/agents/xxie.toml`、共用关卡脚本与 hook 模板。更新遇到套件文件与项目定制冲突时保留文件并列出差异。项目或全局的 Codex 配置、已有 hooks 以及 Git 私有信任配置独立维护。
+## 准备验证与启用
+
+维护者在可信检出或安装中执行准备，从项目根目录核对远端、规则、批准来源和允许披露的范围。准备动作复制执行文件到 Git common directory 下的 `pmspec-xxie/engine/`，在同一私有目录保存配置。同仓的链接工作树共用这套可信配置。
 
 ```sh
-node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs probe --workspace .
-node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs probe --workspace . --live
+tool=.agents/skills/pmspec-apply/scripts/xxie-gate.mjs
+node "$tool" prepare --workspace . --policy "$trusted_policy" --rules "$approved_project_rules"
+gate="$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie/engine/xxie-gate.mjs"
+node "$gate" probe --workspace .
+node "$gate" probe --workspace . --live
+node "$gate" enable --workspace .
 ```
 
-第一个命令检查项目角色和当前 CLI 能力。第二个命令仅用虚构图书馆需求检查命名派发，可加 `--model` 指定当前账号允许的模型。探测不会生成批准或复用记录。受支持的环境需要当前 Codex CLI、可用的登录会话以及支持命名子 Agent 的模型。
+`--rules` 接收经维护者审核的项目 XXIE Markdown 规则，省略时固定使用准备来源中的[经验本](../../pmspec-propose/references/xxie-guide.md)。项目现有角色文件可以继续定制。门禁只加载准备时选定的规则文本，并对独立 XXIE 叠加只读约束。它从 Git 私有目录读取同一配置，探测和实际任务使用同一模型，`reviewModel: null` 使用 Codex 隔离实例的默认模型。
 
-## 项目信任配置
+`probe --live` 和 `enable` 只发送虚构图书馆任务。启用条件包括有效配置、可验证的私有执行文件和真实命名派发通过。先接通审批来源再启用。重复准备与启用可核对已有结果。维护者可用 `disable` 明确切回人工流程，再用可信版本重新准备、探测与启用。Init 和 Update 只安装或更新套件，已准备的执行文件和启用标记受项目维护者管理。启用后遇到坏配置、变更的私有执行文件、无效凭证或服务不可用时，入口报告原因并阻断。
 
-工作区维护者在 Git common directory 内建立模式为 `0700` 的 `pmspec-xxie/`。同仓库的工作树共用该目录。该目录保留公钥、签名批准、证据和本机复用记录。签名私钥由批准者在独立的可信环境保管。示例项目的 `policy.json` 如下。
+可信配置示例。`repository` 可省略，准备时固定实际远端身份。`remote` 和 `targetBranch` 默认 `origin` 与 `main`。`adapter` 默认 `preflight`，经确认需要让入口实际合入时，GitHub 项目可明确选择 `github`。
 
 ```json
 {
-  "repository": "github.com/example/library-prd",
-  "approverKey": "-----BEGIN PUBLIC KEY-----\n<批准者 Ed25519 PEM 公钥正文>\n-----END PUBLIC KEY-----\n",
-  "reviewModel": "<当前 Codex 账号可用的模型名称>",
+  "schema": 1,
+  "remote": "origin",
+  "repository": "scm.example.test/product/library-prd",
+  "targetBranch": "main",
+  "adapter": "preflight",
+  "approverKey": "-----BEGIN PUBLIC KEY-----\n<批准系统的 Ed25519 PEM 公钥正文>\n-----END PUBLIC KEY-----\n",
+  "reviewModel": null,
+  "defaults": {
+    "dependencies": ["design/components"],
+    "deliveryPaths": ["pmspec/changes/{requirement}/"],
+    "disclosure": ["pmspec/changes/{requirement}/review-brief.md"]
+  },
   "requirements": {
-    "borrow-a-book": { "dependencies": ["src/library.js"] }
+    "borrow-a-book": { "dependencies": ["design/components", "src/catalog.js"] }
   }
 }
 ```
 
-登记会影响验收的工作区相对路径，例如真实代码入口和设计基线。关卡另行绑定 `AGENTS.md`、`DESIGN.md` 和 `pmspec/project.md`。使用可信检出中的 PMSpec 和系统已有的 `codex` 可执行程序，在执行前核对待审分支涉及本机工具的变更。配置、审批密钥和本机执行账号共同构成信任边界。按实际登录账号填写 `reviewModel`。省略时采用隔离实例的 CLI 内置默认模型，该实例跳过用户配置。维护者可以在这个 Git 私有的 `policy.json` 中明确设置 `"enabled": false`，此时入口只报告停用，生成、写入和合入命令不会执行。缺可信配置、缺签名或评审服务不可用时，关卡阻断。
+`requirements` 可省略。覆盖只允许依赖、交付路径和披露路径，按字段替换默认列表。交付路径以 `/` 结尾时匹配该子目录，其余为精确文件。模型、签署方、规则、远端与适配器由项目维护者统一选择。公开仓库中的 `policy.json`、PR 正文和普通聊天只可辅助定位批准，签名验证使用 Git 私有目录中的可信公钥。
 
-可选用[项目 hook 模板](../assets/xxie-gate-hooks.json)与现有 `.codex/hooks.json` 合并，在 Codex 的 hook 管理界面核对项目来源和命令后信任。使用链接工作树时，以该工作目录的实际 hook 来源和命中记录为准，主检出可能提供它的 hook 配置。模板对明确识别的原型 `apply_patch` 写入以及将需求 PR 合入 `main` 的直接 `gh pr merge` 返回拒绝。其他编辑继续走正常工具流程。原生 `agent` handler 会被跳过，且 `PreToolUse` 错误或超时可能放行，因此实际写入与合入检查由入口提供。GitHub 网页、任意 shell 写入、其它客户端和远端直接操作需要各自的强制边界。仓库级保证由受保护的服务端检查与合并队列提供。 [Codex hooks 文档](https://learn.chatgpt.com/docs/hooks)
+## 审批和最小数据
+
+项目批准系统可在识别已验证的用户决定后签署 `plan` 生成的原始 JSON 字节，保存声明和二进制 Ed25519 签名。签署服务或项目维护者在独立环境保管私钥。项目可由平台批准流程完成签署，产品本人继续按原批准流程操作。当前套件验证这个签名契约，实际租户或审批平台的适配由项目接入。
+
+关卡只发送签名中批准的简短摘要、允许披露的文本摘录和交付证据种类。`disclosure` 默认空，依赖只参与本地范围哈希。签名绑定摘录哈希，单份摘录最大 8 KiB，合计最大 16 KiB，签名摘要最大 4 KiB。请从项目中整理必要的审阅信息，保护秘密、二进制、无关源文件和私人批准来源。入口拒绝已知的敏感路径、疑似密钥与非文本数据，审批方负责核对自定义摘录。合入时保留本地证据来源和原始文件，不上传整个补丁。
 
 ## 开工与写入
 
-在目标工作区通过以下形式生成待签名声明。批准者核对来源、需求、提案、流程和相关输入，再签署声明原始字节。默认有效期七天，也可传入 `--expires`。将原声明与二进制签名分别放到 Git 私有目录的 `borrow-a-book.apply.approval.json` 与 `borrow-a-book.apply.approval.sig`。
-
 ```sh
-gate=.agents/skills/pmspec-apply/scripts/xxie-gate.mjs
-node "$gate" plan apply borrow-a-book --workspace . --source '用户批准记录的标识' > /tmp/borrow-a-book-apply.json
+node "$gate" plan apply borrow-a-book --workspace . --source '批准系统的决定标识' --brief "$approved_brief" > "$statement"
 node "$gate" apply borrow-a-book --workspace .
-node "$gate" write borrow-a-book --workspace . --input /tmp/borrow-a-book-draft.html --output index.html
+node "$gate" write borrow-a-book --workspace . --input "$draft_html" --output index.html
 ```
 
-`apply` 在起草第一份 HTML 或分派模块前执行。`write` 在写入真实原型路径前只接受现成的开工通过记录，并再次验证当前授权和范围。`--output` 相对于需求的 `prototypes/`。已有原型布局或文案小修沿用有效开工证据。提案、流程或相关输入改变时，原批准与旧开工记录失效，需核对变更范围后重新签名。
+在 Git 私有目录用 `borrow-a-book.apply.approval.json` 与 `borrow-a-book.apply.approval.sig` 保存签名声明与签名。`--brief` 与项目允许披露的文本至少提供一项。`apply` 也可在 `--` 后传入受信任的暂存稿生成命令。两种 Apply 的入口先于构思、分派或 HTML 生成，受信脚本只在通过以后启动。写入时重新核对开工证据和当前范围。
 
-脚本生成场景可把受信生成命令接在 `apply` 的 `--` 后。只有开工关通过才启动该命令。生成器负责输出到暂存路径，然后由 `write` 发布到原型目录。
+在已批准的 Proposal、Mindline、依赖和摘录保持一致时，原型文案小改可沿用开工证据。范围文件字节变化时，原凭证暂停使用。若变化只是文案或凭证到期，请由可信批准来源核对原决定、当前版本和范围，再使用同一决定标识续签。真正改变业务行为时取得对应的新批准。过期表示执行凭证需续期，原产品决定仍按其真实来源核实。套件没有自动把新文案归类为同范围或自动续期。
 
-```sh
-node "$gate" apply borrow-a-book --workspace . -- node "$trusted_draft_generator" "$draft_html"
-```
+## 合入预检与执行
 
-可执行关卡覆盖由 `apply` 启动的生成命令和后续通过 `write` 完成的写入。由 Codex 自由起草时，开工命令由选中的 Apply 技能要求在最前执行。任意命令和会话内设计依赖宿主工具层拦截。
-
-## 合入 main
-
-将已核对的两份报告归入 Git 私有目录，文件名分别为 `borrow-a-book.browser.json` 与 `borrow-a-book.prototype-review.json`。报告使用 `kind`、`repository`、`requirement`、完整的 `review` SHA、`result` 和 `source` 字段。通过的报告使用 `result: "pass"`，`source` 指向原始浏览器或审核证据。批准者核对真实报告与必改项处理情况，签署绑定报告哈希的合入声明。
+项目在 Git 私有目录保存 `borrow-a-book.browser.json` 和 `borrow-a-book.prototype-review.json`。每份报告含 `kind`、`repository`、`requirement`、精确 `review` SHA、`result: "pass"`、`source` 及未来 `expires`。批准者核对两份报告、必改项和实际交付，再签署包含报告哈希的合入声明。
 
 ```sh
-node "$gate" plan merge borrow-a-book --workspace . --review "$review_sha" --source '用户批准记录的标识' > /tmp/borrow-a-book-merge.json
+node "$gate" plan merge borrow-a-book --workspace . --review "$review_sha" --source '批准系统的决定标识' --brief "$approved_brief" > "$statement"
+node "$gate" preflight borrow-a-book --workspace . --review "$review_sha"
+node "$gate" merge borrow-a-book --workspace . --review "$review_sha"
 node "$gate" merge-pr borrow-a-book --workspace . --pr "$pull_number"
 ```
 
-其中 `review_sha` 是完整评审提交 SHA，`pull_number` 是 GitHub PR 编号。使用 `borrow-a-book.merge.approval.json` 与 `borrow-a-book.merge.approval.sig` 放置原声明及二进制签名。入口从 GitHub 核对 PR head 和目标分支，读取实际远端 `main`，确认改动归属当前需求，启动或复用同版 XXIE 审阅。执行合入前再次核对读到的版本，并把预期 head 交给 GitHub。GitHub 请求期间目标分支的并发更新须由服务端保护机制处理。PR 正文、分支内文件和 Site URL 均可辅助定位，批准以可信签名为准。
+`preflight` 只读核对配置的远端目标、当前本机提交、交付范围、审批及浏览器与独立审核证据。缺本机提交时先按项目授权取回所需 Git 对象，再做预检。`merge` 发起或复用 XXIE 审阅，可作为自建 SCM 项目的审核入口。`merge-pr` 只用于显式启用的 GitHub 适配器，合入前再次核对目标与 PR head，并提交 GitHub 的 expected head 检查。实际合入仍受现有仓库权限约束。
 
-只检查关卡时用 `merge` 和对应的 `--review`。历史核验用 `merge --dry-run --review <完整评审SHA> --target <本机已存在的目标SHA>`。该形式读取本地提交及现成凭据。远端只改无关文件时，同一评审提交可复用已签名的批准和 XXIE 凭据。更换评审提交、目标历史回退、相关依赖改动或证据变更均需重新核对。
+合入声明与签名使用 `borrow-a-book.merge.approval.json` 和 `borrow-a-book.merge.approval.sig`。目标分支向前移动但相关路径未变化时，可复用同一评审提交的有效证据。候选提交、相关依赖、交付报告变化或有效期届满均需要相应的新证明。
 
-### 在批准环境签署
+## 可选 hook 与仓库边界
 
-在批准者的环境执行下列形式，将待签名 JSON、私钥和输出签名路径依次传给命令。批准文件与签名原样返回给项目执行人。
-
-```sh
-node --input-type=module -e '
-  import { sign } from "node:crypto";
-  import { readFileSync, writeFileSync } from "node:fs";
-  const [statement, privateKey, signature] = process.argv.slice(1);
-  writeFileSync(signature, sign(null, readFileSync(statement), readFileSync(privateKey)));
-' /path/to/statement.json /path/to/approval-key.pem /path/to/approval.sig
-```
-
-进入原型阶段与实际合入是两份独立授权。夜间复盘留在经验本维护流程，合入证据来自本次交付。
+现有 hook 继续由项目维护者管理。可核对[项目模板](../assets/xxie-gate-hooks.json)后合并至项目 `.codex/hooks.json`，在 Codex hook 界面核对来源并完成首次信任。模板识别需求原型的部分直接编辑和 GitHub 合入命令。遇到不受支持的 hook 或异常时，已启用的正式入口仍执行自己的检查。服务器上的合并队列、并发变更、直接推送、网页及其他客户端操作由仓库保护规则约束。 [Codex hooks 文档](https://learn.chatgpt.com/docs/hooks)

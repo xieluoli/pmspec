@@ -102,7 +102,7 @@ async function reconcile(workspace, options, temp) {
     baselineRevision = checkout(await localSource(options.baseline), previous, hooksPath);
     for (const [path, record] of await readPackage(previous, host, { legacy: true })) tracked.set(path, hash(record.bytes));
   }
-  const { installed, conflicts, entries, differences } = await planFiles(workspace, tracked, incoming, Boolean(manifest));
+  const { installed, preserved, conflicts, entries, differences } = await planFiles(workspace, tracked, incoming, Boolean(manifest));
   conflicts.push(...await findAgentNameConflicts(workspace, host, incoming.keys()));
   const files = Object.fromEntries([...incoming.keys()].sort().map(path => [path, hash(incoming.get(path).bytes)]));
   const legacyBaseline = current.legacyBaseline ?? (baselineRevision ? {
@@ -124,7 +124,7 @@ async function reconcile(workspace, options, temp) {
   console.info(JSON.stringify({
     host, workspace, check: Boolean(options.check), previousRevision: current.revision ?? baselineRevision ?? null, revision,
     applied: !options.check && !conflicts.length,
-    differences, manifestChanged, conflicts, xxieGateProbe: codexGateProbe(incoming),
+    differences, manifestChanged, conflicts, preserved, xxieGateProbe: codexGateProbe(incoming),
   }, null, 2));
   if (conflicts.length) process.exitCode = 1;
 }

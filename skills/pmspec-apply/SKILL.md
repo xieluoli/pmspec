@@ -13,13 +13,28 @@ disable-model-invocation: true
 
 ## 原型开工关
 
-Codex 进入本技能时，从需求仓根目录先运行 [XXIE 开工关](references/xxie-gates.md)。这一步先于设计、套模板、生成首稿或分派。
+Codex 从需求仓根目录先检查 [XXIE 项目关卡](references/xxie-gates.md)。在设计、套模板、生成首稿或分派之前执行下列入口。
 
 ```sh
-node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs apply "<需求名>" --workspace .
+if xxie_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+  xxie_state="$xxie_common/pmspec-xxie"
+  if [ -L "$xxie_state" ] || { [ -e "$xxie_state" ] && [ ! -d "$xxie_state" ]; }; then
+    printf '%s\n' 'XXIE 私有配置目录无效。' >&2
+    exit 2
+  elif [ -e "$xxie_state/enforced.json" ] || [ -L "$xxie_state/enforced.json" ]; then
+    node "$xxie_state/engine/xxie-gate.mjs" apply "<需求名>" --workspace .
+  else
+    printf '%s\n' '{"result":"unmanaged","actionTaken":false}'
+  fi
+elif [ -e .git ] || [ -L .git ]; then
+  printf '%s\n' '无法核实需求仓 Git 私有目录。' >&2
+  exit 2
+else
+  printf '%s\n' '{"result":"unmanaged","actionTaken":false}'
+fi
 ```
 
-收到 `eligible` 后才分派、起草 HTML 或套用模板。命名 XXIE 由入口派发。受信生成脚本可接在开工命令的 `--` 后，由关卡通过后启动。先生成暂存稿，再用 `write` 写入需求的 `prototypes/`。同一批准范围的修订复用已有开工记录。收到 `blocked` 时停在开工关并报告原因。可信本机策略明确关闭时，`disabled` 表示使用该项目原有的人工开工安排。
+收到 `eligible` 后才开始获准的工作。先生成暂存稿，再用同一私有入口的 `write` 写入 `prototypes/`。同一范围的小改复用有效开工证据。收到 `unmanaged` 时明确标记非受管并按项目原人工批准流程继续。其余报错时停在开工关并报告原因。
 
 1. 按[共同约定](../pmspec-propose/references/requirement.md#批准)核对需求根目录、批准稿和本次原型入口。按[设计交接](references/design-context.md)选项目规范或内置主题。局部修改先核对[基线和影响面](references/incremental-review.md)。已有团队时按[模块归属](../pmspec-propose/references/module-agents.md)分派，获准拆分且缺少角色时按同一约定补齐。
 2. 按[流程图约定](../pmspec-explore/references/mindline.md#用于原型)读取 `mindline.md` 中本次涉及的路径，先把获准路径映射到组、画板、体验起点和用例。从[分组模板](assets/template.html)起步，[默认按用户目标分组](references/prototype.md#按流程分组)。关键步骤与状态直接可见，同页状态相邻，各图可单独定位和体验。每组有本次立项规则时共用一块功能概览，按[旁注写法](references/annotations.md)用中文业务名写清。仅局部修订时按获准影响面调整。

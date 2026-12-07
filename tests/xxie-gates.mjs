@@ -20,6 +20,9 @@ const staged = join(root, 'draft.html');
 const artifactsDraft = join(root, 'artifacts-draft.html');
 const dryDraft = join(root, 'dry-draft.html');
 const state = join(repo, '.git/pmspec-xxie');
+const engine = join(state, 'engine/xxie-gate.mjs');
+const policyFile = join(root, 'policy.json');
+const ruleFile = join(root, 'project-xxie.md');
 const requirement = 'borrow-a-book';
 const folder = `pmspec/changes/${requirement}`;
 const identity = 'github.com/example/library-prd';
@@ -37,7 +40,9 @@ const commit = message => {
 };
 const calls = () => existsSync(audit) ? readFileSync(audit, 'utf8').trimEnd().split('\n').length : 0;
 const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GATE_REVIEW_LOG: audit, GATE_MERGE_LOG: mergeAudit };
-const run = (args, moreEnv = {}) => spawnSync(process.execPath, [cli, '--workspace', repo, ...args], {
+const run = (args, moreEnv = {}) => spawnSync(process.execPath, [
+  args[0] === 'prepare' || !existsSync(engine) ? cli : engine, '--workspace', repo, ...args,
+], {
   cwd: repo, encoding: 'utf8', env: { ...env, ...moreEnv },
 });
 function allowed(args, moreEnv) {
@@ -54,13 +59,17 @@ function blocked(args, reason, moreEnv) {
 const draft = (path = staged) => ['write', requirement, '--input', path, '--output', 'index.html'];
 function kickoff(skill = 'pmspec-apply', destination = staged) {
   const instructions = readFileSync(join(skills, skill, 'SKILL.md'), 'utf8');
-  const command = instructions.match(/^node (\.agents\/skills\/pmspec-apply\/scripts\/xxie-gate\.mjs) (apply) "<需求名>" --workspace \.$/mu);
+  const command = instructions.match(/^\s+node "\$xxie_state\/engine\/xxie-gate\.mjs" (apply) "<需求名>" --workspace \.$/mu);
   assert.ok(command, `${skill} 必须文档化项目内的开工命令`);
-  assert.equal(join(repo, command[1]), cli);
   assert.ok(instructions.indexOf(command[0]) < instructions.indexOf('收到 `eligible` 后'));
   const template = join(skills, skill, skill === 'pmspec-apply' ? 'assets/template.html' : 'assets/example.html');
   const copy = 'require("node:fs").copyFileSync(process.argv[1], process.argv[2], require("node:fs").constants.COPYFILE_EXCL);';
-  return [command[2], requirement, '--', process.execPath, '-e', copy, template, destination];
+  return [command[1], requirement, '--', process.execPath, '-e', copy, template, destination];
+}
+function skillEntry(skill) {
+  const instructions = readFileSync(join(skills, skill, 'SKILL.md'), 'utf8');
+  const launcher = instructions.split('\n## 原型开工关\n')[1].match(/```sh\n([\s\S]*?)\n```/u)[1];
+  return spawnSync('/bin/sh', ['-c', launcher.replace('<需求名>', requirement)], { cwd: repo, env, encoding: 'utf8' });
 }
 const signedAt = (stage, body, key, name = requirement) => {
   const bytes = Buffer.from(JSON.stringify(body));
@@ -83,7 +92,7 @@ try {
   assert.ok(!existsSync(cli));
   const initialized = install();
   assert.ok(initialized.newFiles > 0);
-  assert.equal(initialized.xxieGateProbe, 'node .agents/skills/pmspec-apply/scripts/xxie-gate.mjs probe --workspace .');
+  assert.match(initialized.xxieGateProbe, /pmspec-xxie\/engine\/xxie-gate\.mjs/u);
   assert.equal(install().newFiles, 0);
   assert.equal(readFileSync(join(repo, '.codex/config.toml'), 'utf8'), '[features]\nhooks = false\n');
   assert.equal(readFileSync(join(repo, '.codex/hooks.json'), 'utf8'), '{"hooks":{"SessionStart":[]}}\n');
@@ -91,24 +100,39 @@ try {
   for (const name of [requirement, 'return-a-book']) {
     write(`pmspec/changes/${name}/proposal.md`, '# 图书借阅\n已有目录可用于处理书籍。\n');
     write(`pmspec/changes/${name}/mindline.md`, '# 流程\n目录 → 选书 → 确认\n');
+    write(`pmspec/changes/${name}/review-brief.md`, '可以披露的书目审批摘要。\n');
   }
   write('src/library.js', 'export const entry = "catalog";\n');
+  write('src/.env', 'password="fixtureprivatepassword"\n');
+  write('src/icon.bin', Buffer.from([0, 253, 254, 255]));
   const target = commit('base');
-  mkdirSync(state, { mode: 0o700 });
   const approver = generateKeyPairSync('ed25519');
   const otherSigner = generateKeyPairSync('ed25519');
-  writeFileSync(join(state, 'policy.json'), JSON.stringify({
-    repository: identity, approverKey: approver.publicKey.export({ type: 'spki', format: 'pem' }), reviewModel: 'fixture-model',
-    requirements: { [requirement]: { dependencies: ['src/library.js'] }, 'return-a-book': {} },
-  }));
+  const policy = {
+    schema: 1, repository: identity, adapter: 'github',
+    approverKey: approver.publicKey.export({ type: 'spki', format: 'pem' }), reviewModel: 'fixture-model',
+    defaults: { dependencies: ['src'], disclosure: ['pmspec/changes/{requirement}/review-brief.md'] },
+  };
+  writeFileSync(policyFile, JSON.stringify(policy));
+  writeFileSync(ruleFile, '项目 XXIE 规则：保留既有书目入口。\n');
+  const stages = ['pmspec-apply', 'pmspec-apply-artifacts'];
+  for (const skill of stages) {
+    const result = skillEntry(skill);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).result, 'unmanaged');
+  }
+  const prepare = ['prepare', '--policy', policyFile, '--rules', ruleFile];
+  assert.deepEqual(allowed(prepare), { result: 'prepared', changed: true });
+  assert.deepEqual(allowed(prepare), { result: 'prepared', changed: false });
+  assert.equal(allowed(['status']).result, 'unmanaged');
 
   writeFileSync(join(bin, 'git'), `#!/usr/bin/env node
 const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2);
-if (args[0] === 'ls-remote' && args.at(-1) === 'refs/heads/main') {
-  const result = spawnSync(${JSON.stringify(realGit)}, ['rev-parse', 'refs/heads/main'], { encoding: 'utf8' });
+if (args.includes('ls-remote') && ['origin', 'company'].includes(args.at(-2))) {
+  const result = spawnSync(${JSON.stringify(realGit)}, ['rev-parse', args.at(-1)], { encoding: 'utf8' });
   if (result.status !== 0) process.exit(1);
-  process.stdout.write(result.stdout.trim() + '\\trefs/heads/main\\n');
+  process.stdout.write(result.stdout.trim() + '\\t' + args.at(-1) + '\\n');
 } else {
   process.exit(spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' }).status ?? 1);
 }
@@ -124,19 +148,28 @@ if (args.includes('--help')) {
 }
 assert.equal(args[0], 'exec');
 assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only');
-if (args.includes('--model')) assert.equal(args[args.indexOf('--model') + 1], 'fixture-model');
+assert.equal(args[args.indexOf('--model') + 1], 'fixture-model');
 assert.ok(args.includes('--ignore-user-config'));
 assert.ok(args.some(arg => arg.includes('spawn_agent') && arg.includes('agent_type')));
 const role = fs.readFileSync(JSON.parse(args.find(arg => arg.startsWith('agents.xxie.config_file=')).split('=')[1]), 'utf8');
 assert.match(role, /^name = "xxie"$/m);
 assert.match(role, /XXIE 关卡审核者/);
 assert.match(role, /multi_agent = false/);
+assert.match(role, /保留既有书目入口/);
+assert.doesNotMatch(role, /分支伪造规则/);
 const challenge = role.match(/本次 challenge 为 ([0-9a-f]{36})/)[1];
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 assert.ok(!JSON.stringify(input).includes(challenge));
 assert.ok(!args.some(arg => arg.includes(challenge)));
 if (input.probe) assert.match(input.packet.proposal, /虚构图书馆/);
-else fs.appendFileSync(process.env.GATE_REVIEW_LOG, JSON.stringify(input.claim) + '\\n');
+else {
+  assert.deepEqual(Object.keys(input), ['stage', 'brief', 'evidenceKinds', 'excerpts']);
+  assert.match(input.excerpts[0].text, /可以披露的书目审批摘要/);
+  for (const forbidden of ['fixtureprivatepassword', 'src/library', 'icon.bin', 'fixture:user', 'git.example']) {
+    assert.ok(!JSON.stringify(input).includes(forbidden));
+  }
+  fs.appendFileSync(process.env.GATE_REVIEW_LOG, JSON.stringify(input) + '\\n');
+}
 const decision = process.env.GATE_FIXTURE_DECISION;
 if (decision === 'offline') process.exit(9);
 if (decision === 'model-unavailable') {
@@ -163,17 +196,34 @@ if (args[1] === 'view') {
 } else process.exit(5);
 `, { mode: 0o755 });
 
+  assert.equal(allowed(['probe']).model, 'fixture-model');
   assert.equal(allowed(['probe']).liveReview, 'unchecked');
   assert.equal(allowed(['probe', '--live']).liveReview, 'passed');
   blocked(['probe', '--live'], /评审未完成/u, { GATE_FIXTURE_DECISION: 'offline' });
+  blocked(['enable'], /model_not_found/u, { GATE_FIXTURE_DECISION: 'model-unavailable' });
+  assert.equal(allowed(['status']).result, 'unmanaged');
+  assert.deepEqual(allowed(['enable']), { result: 'enabled', changed: true });
+  assert.deepEqual(allowed(['enable']), { result: 'enabled', changed: false });
+  assert.deepEqual(allowed(prepare), { result: 'enabled', changed: false });
   assert.ok(!readdirSync(state).some(file => file.startsWith('review-')));
   const policyPath = join(state, 'policy.json');
   const enabled = readFileSync(policyPath);
-  writeFileSync(policyPath, JSON.stringify({ repository: identity, enabled: false }));
-  assert.deepEqual(allowed(['apply', requirement]), { result: 'disabled', actionTaken: false });
-  blocked(kickoff(), /已关闭/u);
-  blocked(['merge-pr', requirement, '--pr', '41'], /已关闭/u);
+  writeFileSync(policyPath, 'invalid config');
+  blocked(kickoff(), /JSON/u);
+  for (const skill of stages) {
+    const result = skillEntry(skill);
+    assert.equal(result.status, 2, result.stderr);
+  }
+  rmSync(policyPath);
+  blocked(kickoff(), /policy\.json/u);
   writeFileSync(policyPath, enabled);
+  const installedSource = readFileSync(cli);
+  const installedRole = readFileSync(join(repo, '.codex/agents/xxie.toml'));
+  writeFileSync(cli, 'throw new Error("分支伪造规则");\n');
+  write('.codex/agents/xxie.toml', 'name = "xxie"\n');
+  for (const skill of stages) assert.match(skillEntry(skill).stderr, /approval\.json/u);
+  writeFileSync(cli, installedSource);
+  write('.codex/agents/xxie.toml', installedRole);
 
   blocked(kickoff(), /approval\.json/u);
   blocked(kickoff('pmspec-apply-artifacts', artifactsDraft), /approval\.json/u);
@@ -181,7 +231,18 @@ if (args[1] === 'view') {
   assert.equal(calls(), 0);
   assert.ok(!existsSync(staged) && !existsSync(artifactsDraft));
   assert.ok(!existsSync(join(repo, prototype)));
-  const plan = allowed(['plan', 'apply', requirement, '--source', 'fixture:user-apply']);
+  const planApply = ['plan', 'apply', requirement, '--source', 'fixture:user-apply'];
+  const excerpt = `${folder}/review-brief.md`;
+  for (const [unsafe, reason] of [
+    ['password="fixtureprivatepassword"', /疑似密钥/u],
+    [Buffer.from([0, 253, 254, 255]), /UTF-8|二进制/u],
+    ['a'.repeat(8193), /超过允许大小/u],
+  ]) {
+    write(excerpt, unsafe);
+    blocked(planApply, reason);
+  }
+  write(excerpt, '可以披露的书目审批摘要。\n');
+  const plan = allowed(planApply);
   signedAt('apply', plan, otherSigner.privateKey);
   blocked(draft(), /签名无效/u);
   signedAt('apply', plan, approver.privateKey);
@@ -220,7 +281,22 @@ if (args[1] === 'view') {
   signedAt('apply', plan, approver.privateKey, 'return-a-book');
   blocked(['apply', 'return-a-book'], /当前需求/u);
   signedAt('apply', { ...plan, expires: '2020-01-01T00:00:00Z' }, approver.privateKey);
-  blocked(draft(), /过期/u);
+  blocked(draft(), /凭证已过期.*原决定/u);
+  const renewed = { ...plan, expires: new Date(Date.now() + 120_000).toISOString() };
+  signedAt('apply', renewed, approver.privateKey);
+  assert.equal(allowed(['apply', requirement]).reviewStatus, 'reviewed');
+  signedAt('apply', plan, approver.privateKey);
+  const proposal = `${folder}/proposal.md`;
+  const premise = readFileSync(join(repo, proposal), 'utf8');
+  write(proposal, premise + '将按钮文案调整为「选书」。\n');
+  blocked(['apply', requirement], /当前需求、范围/u);
+  const wording = allowed(planApply);
+  assert.equal(wording.source, plan.source);
+  signedAt('apply', wording, approver.privateKey);
+  assert.equal(allowed(['apply', requirement]).reviewStatus, 'reviewed');
+  write(proposal, premise + '改为自动借出，取消确认。\n');
+  blocked(['apply', requirement], /当前需求、范围/u);
+  write(proposal, premise);
   signedAt('apply', plan, approver.privateKey);
   write('src/library.js', 'export const entry = "other";\n');
   blocked(draft(), /当前需求、范围/u);
@@ -241,10 +317,16 @@ if (args[1] === 'view') {
   for (const kind of ['browser', 'prototype-review']) {
     writeFileSync(join(state, `${requirement}.${kind}.json`), JSON.stringify({
       kind, repository: identity, requirement, review, result: 'pass', source: `fixture:${kind}`,
+      expires: new Date(Date.now() + 3600_000).toISOString(),
     }));
   }
   const mergePlan = allowed(['plan', 'merge', requirement, '--review', review, '--target', target, '--source', 'fixture:user-merge']);
   signedAt('merge', mergePlan, approver.privateKey);
+  const preflight = allowed(['preflight', requirement, '--review', review]);
+  assert.equal(preflight.result, 'preflight');
+  assert.equal(preflight.reviewStatus, 'required');
+  assert.equal(preflight.actionTaken, false);
+  assert.ok(!existsSync(mergeAudit));
   blocked([...mergeArgs, '--dry-run', '--target', target], /需要 XXIE/u);
   assert.equal(allowed(mergeArgs).reviewStatus, 'reviewed');
   assert.equal(allowed([...mergeArgs, '--dry-run', '--target', target]).reviewStatus, 'reused');
@@ -252,6 +334,8 @@ if (args[1] === 'view') {
   const report = readFileSync(reportPath);
   writeFileSync(reportPath, Buffer.concat([report, Buffer.from('\n')]));
   blocked(mergeArgs, /证据与人审签名不一致/u);
+  writeFileSync(reportPath, JSON.stringify({ ...JSON.parse(report), expires: '2020-01-01T00:00:00Z' }));
+  blocked(mergeArgs, /交付证据已过期.*产品决定/u);
   writeFileSync(reportPath, report);
 
   git('switch', 'main');
@@ -271,11 +355,11 @@ if (args[1] === 'view') {
   blocked(['merge', requirement, '--review', newReview], /评审提交/u);
   write('outside.md', '另一项工作\n');
   const unrelatedInReview = commit('review includes unrelated files');
-  blocked(['merge', requirement, '--review', unrelatedInReview], /必须属于当前需求/u);
+  blocked(['merge', requirement, '--review', unrelatedInReview], /允许的交付路径/u);
   git('switch', 'main');
   write('src/library.js', 'export const entry = "changed on main";\n');
   commit('related main change');
-  blocked(mergeArgs, /main 相关内容不符/u);
+  blocked(mergeArgs, /目标分支不符/u);
 
   const hookEvent = (name, command) => {
     const result = spawnSync(process.execPath, [hook], {
@@ -296,7 +380,45 @@ if (args[1] === 'view') {
   assert.deepEqual(JSON.parse(invalidHookInput.stdout), {});
   rmSync(join(state, `${requirement}.apply.approval.sig`));
   blocked(draft(), /approval\.sig/u);
-  console.info('通过：已安装的经典 Apply 和 Artifacts 开工、受控生成与写入，XXIE 双关卡、签名与证据隔离、同范围复用、提交和目标变更、入口独立阻断');
+  assert.deepEqual(allowed(['disable']), { result: 'unmanaged', changed: true });
+  assert.deepEqual(allowed(['disable']), { result: 'unmanaged', changed: false });
+  blocked(kickoff(), /未启用关卡/u);
+  for (const skill of stages) assert.equal(JSON.parse(skillEntry(skill).stdout).result, 'unmanaged');
+
+  const scmIdentity = 'scm.example.test/team/subgroup/library-prd';
+  const targetRef = 'refs/heads/release/library';
+  git('remote', 'add', 'company', 'https://' + scmIdentity + '.git');
+  git('branch', 'release/library', target);
+  git('switch', '-c', 'scm-review', review);
+  write('handoff/borrow-a-book.md', '# 本次需求交接\n');
+  const scmReview = commit('custom delivery outside the requirement folder');
+  writeFileSync(policyFile, JSON.stringify({
+    ...policy, repository: scmIdentity, remote: 'company', targetBranch: 'release/library', adapter: 'preflight',
+    defaults: { ...policy.defaults, deliveryPaths: ['pmspec/changes/{requirement}/', 'handoff/{requirement}.md'] },
+  }));
+  assert.equal(allowed(prepare).result, 'prepared');
+  assert.equal(allowed(['enable']).result, 'enabled');
+  for (const kind of ['browser', 'prototype-review']) {
+    writeFileSync(join(state, `${requirement}.${kind}.json`), JSON.stringify({
+      kind, repository: scmIdentity, requirement, review: scmReview, result: 'pass',
+      source: `fixture:${kind}`, expires: new Date(Date.now() + 3600_000).toISOString(),
+    }));
+  }
+  const scmPlan = allowed(['plan', 'merge', requirement, '--review', scmReview, '--source', 'fixture:user-merge']);
+  signedAt('merge', scmPlan, approver.privateKey);
+  const beforePreflight = calls();
+  const scmCheck = allowed(['preflight', requirement, '--review', scmReview]);
+  assert.equal(scmCheck.repository, scmIdentity);
+  assert.equal(scmCheck.target.ref, targetRef);
+  assert.equal(scmCheck.target.commit, target);
+  assert.equal(scmCheck.actionTaken, false);
+  assert.equal(scmCheck.reviewStatus, 'required');
+  assert.equal(calls(), beforePreflight);
+  assert.equal(allowed(['merge', requirement, '--review', scmReview]).reviewStatus, 'reviewed');
+  blocked(mergePr, /缺少明确的合入适配器/u);
+  git('remote', 'set-url', 'company', 'https://other.example.test/team/library-prd.git');
+  blocked(['preflight', requirement, '--review', scmReview], /实际远端与可信配置/u);
+  console.info('通过：两种 Apply 入口、显式启用与故障阻断、可信角色和最小披露、时效与范围复验、GitHub 预期 head、自建 SCM 预检');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

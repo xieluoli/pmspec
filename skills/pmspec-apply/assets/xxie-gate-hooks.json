@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agents/skills/pmspec-apply/scripts/xxie-gate-hook.mjs\"",
+            "command": "xxie_state=\"$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie\"; if [ -f \"$xxie_state/engine/xxie-gate-hook.mjs\" ]; then node \"$xxie_state/engine/xxie-gate-hook.mjs\"; fi",
             "timeout": 32,
             "statusMessage": "Checking PMSpec XXIE entry"
           }

@@ -21,7 +21,7 @@ export function codexGateProbe(files) {
   const gate = '.agents/skills/pmspec-apply/scripts/xxie-gate.mjs';
   const reviewer = '.agents/skills/pmspec-apply/scripts/xxie-gate-reviewer.mjs';
   if (files.has(gate) && files.has(reviewer) && files.has('.codex/agents/xxie.toml')) {
-    return `node ${gate} probe --workspace .`;
+    return 'node "$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie/engine/xxie-gate.mjs" probe --workspace .';
   }
 }
 
@@ -416,10 +416,14 @@ async function validateSources(skillsRoot, legacy) {
     }
     const gateDirectory = join(skillsRoot, 'pmspec-apply/scripts');
     const gate = join(gateDirectory, 'xxie-gate.mjs');
-    if ((await statIfPresent(gate))?.isFile() &&
-        (await readFile(gate, 'utf8')).includes('./xxie-gate-reviewer.mjs') &&
-        !(await statIfPresent(join(gateDirectory, 'xxie-gate-reviewer.mjs')))?.isFile()) {
-      invalidSources.push('pmspec-apply/scripts/xxie-gate-reviewer.mjs');
+    if ((await statIfPresent(gate))?.isFile()) {
+      const contents = await readFile(gate, 'utf8');
+      for (const helper of ['context', 'evidence', 'reviewer', 'project', 'github']) {
+        const name = `xxie-gate-${helper}.mjs`;
+        if (contents.includes(`./${name}`) && !(await statIfPresent(join(gateDirectory, name)))?.isFile()) {
+          invalidSources.push('pmspec-apply/scripts/' + name);
+        }
+      }
     }
   }
   if (invalidSources.length) throw new Error(`来源不完整：\n${invalidSources.join('\n')}`);
