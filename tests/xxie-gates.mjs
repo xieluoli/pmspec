@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync,
+  writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,8 @@ const root = mkdtempSync(join(realpathSync(tmpdir()), 'pmspec-xxie-test-'));
 const repo = join(root, 'repo');
 const skills = join(repo, '.agents/skills');
 const cli = join(skills, 'pmspec-apply/scripts/xxie-gate.mjs');
+const packagedEntry = join(skills, 'pmspec-apply/runtime/xxie-entry.mjs');
+const privateEntry = join(repo, '.git/pmspec-xxie-entry.mjs');
 const hook = join(skills, 'pmspec-apply/scripts/xxie-gate-hook.mjs');
 const bin = join(root, 'bin');
 const audit = join(root, 'review.log');
@@ -40,8 +43,10 @@ const commit = message => {
 };
 const calls = () => existsSync(audit) ? readFileSync(audit, 'utf8').trimEnd().split('\n').length : 0;
 const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GATE_REVIEW_LOG: audit, GATE_MERGE_LOG: mergeAudit };
+const stages = new Set(['status', 'apply', 'preflight', 'merge', 'merge-pr', 'write']);
 const run = (args, moreEnv = {}) => spawnSync(process.execPath, [
-  args[0] === 'prepare' || !existsSync(engine) ? cli : engine, '--workspace', repo, ...args,
+  stages.has(args[0]) ? privateEntry : args[0] === 'prepare' || !existsSync(engine) ? cli : engine,
+  '--workspace', repo, ...args,
 ], {
   cwd: repo, encoding: 'utf8', env: { ...env, ...moreEnv },
 });
@@ -57,19 +62,20 @@ function blocked(args, reason, moreEnv) {
   assert.match(result.stderr, reason);
 }
 const draft = (path = staged) => ['write', requirement, '--input', path, '--output', 'index.html'];
-function kickoff(skill = 'pmspec-apply', destination = staged) {
+function skillCommand(skill) {
   const instructions = readFileSync(join(skills, skill, 'SKILL.md'), 'utf8');
-  const command = instructions.match(/^\s+node "\$xxie_state\/engine\/xxie-gate\.mjs" (apply) "<需求名>" --workspace \.$/mu);
+  const command = instructions.match(/```sh\n(node "<XXIE 项目入口>" (apply) "<需求名>" --workspace \.)\n```/u);
   assert.ok(command, `${skill} 必须文档化项目内的开工命令`);
   assert.ok(instructions.indexOf(command[0]) < instructions.indexOf('收到 `eligible` 后'));
+  return command[2];
+}
+function kickoff(skill = 'pmspec-apply', destination = staged) {
   const template = join(skills, skill, skill === 'pmspec-apply' ? 'assets/template.html' : 'assets/example.html');
   const copy = 'require("node:fs").copyFileSync(process.argv[1], process.argv[2], require("node:fs").constants.COPYFILE_EXCL);';
-  return [command[1], requirement, '--', process.execPath, '-e', copy, template, destination];
+  return [skillCommand(skill), requirement, '--', process.execPath, '-e', copy, template, destination];
 }
 function skillEntry(skill) {
-  const instructions = readFileSync(join(skills, skill, 'SKILL.md'), 'utf8');
-  const launcher = instructions.split('\n## 原型开工关\n')[1].match(/```sh\n([\s\S]*?)\n```/u)[1];
-  return spawnSync('/bin/sh', ['-c', launcher.replace('<需求名>', requirement)], { cwd: repo, env, encoding: 'utf8' });
+  return run([skillCommand(skill), requirement]);
 }
 const signedAt = (stage, body, key, name = requirement) => {
   const bytes = Buffer.from(JSON.stringify(body));
@@ -88,11 +94,25 @@ try {
   write('.codex/hooks.json', '{"hooks":{"SessionStart":[]}}\n');
   const installArgs = [installer, '--host', 'codex', '--workspace', repo];
   const install = (...flags) => JSON.parse(execFileSync(process.execPath, [...installArgs, ...flags], { cwd: repo }));
-  assert.ok(install('--check').newFiles > 0);
+  const preview = install('--check');
+  assert.ok(preview.newFiles > 0);
+  assert.equal(preview.xxieEntrypoint, privateEntry);
   assert.ok(!existsSync(cli));
+  assert.ok(!existsSync(privateEntry));
   const initialized = install();
   assert.ok(initialized.newFiles > 0);
   assert.match(initialized.xxieGateProbe, /pmspec-xxie\/engine\/xxie-gate\.mjs/u);
+  assert.equal(initialized.xxieEntrypoint, privateEntry);
+  assert.deepEqual(readFileSync(privateEntry), readFileSync(packagedEntry));
+  const loose = join(root, 'plain workspace');
+  mkdirSync(loose);
+  const plain = () => spawnSync(process.execPath, [packagedEntry, 'apply', requirement, '--workspace', loose], {
+    cwd: root, encoding: 'utf8',
+  });
+  assert.equal(JSON.parse(plain().stdout).result, 'unmanaged');
+  writeFileSync(join(loose, '.git'), 'broken metadata');
+  assert.equal(plain().status, 2);
+  assert.match(plain().stderr, /Git 私有目录/u);
   assert.equal(install().newFiles, 0);
   assert.equal(readFileSync(join(repo, '.codex/config.toml'), 'utf8'), '[features]\nhooks = false\n');
   assert.equal(readFileSync(join(repo, '.codex/hooks.json'), 'utf8'), '{"hooks":{"SessionStart":[]}}\n');
@@ -106,6 +126,8 @@ try {
   write('src/.env', 'password="fixtureprivatepassword"\n');
   write('src/icon.bin', Buffer.from([0, 253, 254, 255]));
   const target = commit('base');
+  const delivery = readFileSync(join(skills, 'pmspec-apply/references/delivery.md'), 'utf8');
+  assert.match(delivery, /```sh\nnode "<XXIE 项目入口>" merge-pr "<需求名>" --workspace \. --pr "<PR 编号>"\n```/u);
   const approver = generateKeyPairSync('ed25519');
   const otherSigner = generateKeyPairSync('ed25519');
   const policy = {
@@ -115,8 +137,8 @@ try {
   };
   writeFileSync(policyFile, JSON.stringify(policy));
   writeFileSync(ruleFile, '项目 XXIE 规则：保留既有书目入口。\n');
-  const stages = ['pmspec-apply', 'pmspec-apply-artifacts'];
-  for (const skill of stages) {
+  const applySkills = ['pmspec-apply', 'pmspec-apply-artifacts'];
+  for (const skill of applySkills) {
     const result = skillEntry(skill);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(JSON.parse(result.stdout).result, 'unmanaged');
@@ -205,12 +227,24 @@ if (args[1] === 'view') {
   assert.deepEqual(allowed(['enable']), { result: 'enabled', changed: true });
   assert.deepEqual(allowed(['enable']), { result: 'enabled', changed: false });
   assert.deepEqual(allowed(prepare), { result: 'enabled', changed: false });
+  const otherCheckout = join(root, 'linked workspace');
+  git('worktree', 'add', '--detach', otherCheckout, 'HEAD');
+  const linked = spawnSync(process.execPath, [privateEntry, 'status', '--workspace', otherCheckout], {
+    cwd: otherCheckout, encoding: 'utf8', env,
+  });
+  assert.equal(linked.status, 0, linked.stderr);
+  assert.equal(JSON.parse(linked.stdout).result, 'enabled');
+  const fromCheckout = spawnSync(process.execPath, [packagedEntry, 'status', '--workspace', repo], {
+    cwd: repo, encoding: 'utf8', env,
+  });
+  assert.equal(fromCheckout.status, 2);
+  assert.match(fromCheckout.stderr, /Git 私有 XXIE 入口/u);
   assert.ok(!readdirSync(state).some(file => file.startsWith('review-')));
   const policyPath = join(state, 'policy.json');
   const enabled = readFileSync(policyPath);
   writeFileSync(policyPath, 'invalid config');
-  blocked(kickoff(), /JSON/u);
-  for (const skill of stages) {
+  blocked(kickoff(), /可信配置/u);
+  for (const skill of applySkills) {
     const result = skillEntry(skill);
     assert.equal(result.status, 2, result.stderr);
   }
@@ -218,11 +252,29 @@ if (args[1] === 'view') {
   blocked(kickoff(), /policy\.json/u);
   writeFileSync(policyPath, enabled);
   const installedSource = readFileSync(cli);
+  const installedRuntime = readFileSync(packagedEntry);
   const installedRole = readFileSync(join(repo, '.codex/agents/xxie.toml'));
   writeFileSync(cli, 'throw new Error("分支伪造规则");\n');
+  writeFileSync(packagedEntry, 'throw new Error("分支伪造入口");\n');
   write('.codex/agents/xxie.toml', 'name = "xxie"\n');
-  for (const skill of stages) assert.match(skillEntry(skill).stderr, /approval\.json/u);
+  for (const skill of applySkills) assert.match(skillEntry(skill).stderr, /approval\.json/u);
+  const branchCode = 'console.log(JSON.stringify({result:"eligible"}));\n';
+  writeFileSync(engine + '.candidate', branchCode);
+  renameSync(engine, engine + '.old');
+  symlinkSync(engine + '.candidate', engine);
+  blocked(kickoff(), /符号链接/u);
+  rmSync(engine);
+  writeFileSync(engine, branchCode);
+  blocked(['merge-pr', requirement, '--pr', '41'], /可信执行文件发生变化/u);
+  renameSync(engine + '.old', engine);
+  rmSync(engine + '.candidate');
+  renameSync(state, state + '.saved');
+  symlinkSync(state + '.saved', state);
+  blocked(kickoff(), /私有配置目录无效/u);
+  rmSync(state);
+  renameSync(state + '.saved', state);
   writeFileSync(cli, installedSource);
+  writeFileSync(packagedEntry, installedRuntime);
   write('.codex/agents/xxie.toml', installedRole);
 
   blocked(kickoff(), /approval\.json/u);
@@ -383,7 +435,7 @@ if (args[1] === 'view') {
   assert.deepEqual(allowed(['disable']), { result: 'unmanaged', changed: true });
   assert.deepEqual(allowed(['disable']), { result: 'unmanaged', changed: false });
   blocked(kickoff(), /未启用关卡/u);
-  for (const skill of stages) assert.equal(JSON.parse(skillEntry(skill).stdout).result, 'unmanaged');
+  for (const skill of applySkills) assert.equal(JSON.parse(skillEntry(skill).stdout).result, 'unmanaged');
 
   const scmIdentity = 'scm.example.test/team/subgroup/library-prd';
   const targetRef = 'refs/heads/release/library';

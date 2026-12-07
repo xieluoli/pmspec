@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join, posix, relative, resolve } from 'node:path';
+import { xxieEntrypointName, xxieGitDirectory } from '../../pmspec-apply/runtime/xxie-entry.mjs';
 
 const legacySkills = ['pmspec-init', 'pmspec-explore', 'pmspec-propose', 'pmspec-apply-artifacts', 'pmspec-apply', 'pmspec-review'];
 
@@ -22,6 +23,40 @@ export function codexGateProbe(files) {
   const reviewer = '.agents/skills/pmspec-apply/scripts/xxie-gate-reviewer.mjs';
   if (files.has(gate) && files.has(reviewer) && files.has('.codex/agents/xxie.toml')) {
     return 'node "$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie/engine/xxie-gate.mjs" probe --workspace .';
+  }
+}
+
+export const codexEntrypointPackage = '.agents/skills/pmspec-apply/runtime/xxie-entry.mjs';
+
+export async function planCodexEntrypoint(workspace, bytes) {
+  if (!bytes) return null;
+  const common = xxieGitDirectory(workspace);
+  if (!common) return { path: join(workspace, codexEntrypointPackage) };
+  const path = join(common, xxieEntrypointName);
+  const existing = await statIfPresent(path);
+  if (!existing) return { path, bytes, missing: true };
+  const matches = existing.isFile() && existing.size === bytes.length && !(existing.mode & 0o022) &&
+    (await readFile(path)).equals(bytes);
+  return { path, conflict: matches ? undefined : '已有 Git 私有 XXIE 入口与可信套件不同，请核对后迁移。' };
+}
+
+export async function publishCodexEntrypoint(entrypoint) {
+  if (!entrypoint?.missing) return;
+  const { path, bytes } = entrypoint;
+  const staging = await mkdtemp(join(dirname(path), '.pmspec-xxie-entry-'));
+  try {
+    const temporary = join(staging, 'entry.mjs');
+    await writeFile(temporary, bytes, { mode: 0o600 });
+    try {
+      await link(temporary, path);
+    } catch (error) {
+      // A second worktree can install the same launcher in the shared Git directory.
+      const current = error.code === 'EEXIST' && await statIfPresent(path);
+      if (!current?.isFile() || current.size !== bytes.length || current.mode & 0o022 ||
+          !(await readFile(path)).equals(bytes)) throw error;
+    }
+  } finally {
+    await rm(staging, { recursive: true, force: true });
   }
 }
 

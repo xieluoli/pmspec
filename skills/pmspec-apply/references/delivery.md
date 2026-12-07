@@ -20,12 +20,10 @@
 
 ## 合入目标分支
 
-受管 Codex 项目在用户同意发起合入、现版浏览器和独立审核通过后，从需求仓根目录使用 [XXIE 合入关](xxie-gates.md#合入预检与执行)。先预检确切评审提交、实际远端目标和签名证据。显式配置 GitHub 适配器的项目可再发起合入，入口派发或复用审核，并把预期 head 交给 GitHub。
+受管 Codex 项目在用户同意发起合入、现版浏览器和独立审核通过后，通过 [XXIE 项目入口](xxie-gates.md#阶段入口)的 `preflight` 核对确切评审提交、远端目标和签名证据。显式配置 GitHub 适配器的项目可用同一入口发起合入。关卡派发或复用审核，并把预期 head 交给 GitHub。
 
 ```sh
-xxie_gate="$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie/engine/xxie-gate.mjs"
-node "$xxie_gate" preflight "<需求名>" --workspace . --review "$review_sha"
-node "$xxie_gate" merge-pr "<需求名>" --workspace . --pr "<PR 编号>"
+node "<XXIE 项目入口>" merge-pr "<需求名>" --workspace . --pr "<PR 编号>"
 ```
 
 非受管项目沿用原人工合入流程。受管项目被阻断时暂停，报告原因。自建 SCM 可执行预检和审核，实际合入须由项目另行接入的可信适配器与仓库权限处理。

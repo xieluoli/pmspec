@@ -11,28 +11,13 @@ Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-a
 
 ## 原型开工关
 
-Codex 从需求仓根目录先检查 [XXIE 项目关卡](../pmspec-apply/references/xxie-gates.md)。在设计、套模板、生成首稿或分派之前执行下列入口。
+Codex 在设计、分派或生成首稿前，从需求仓根目录调用 [XXIE 项目入口](../pmspec-apply/references/xxie-gates.md#阶段入口)。
 
 ```sh
-if xxie_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
-  xxie_state="$xxie_common/pmspec-xxie"
-  if [ -L "$xxie_state" ] || { [ -e "$xxie_state" ] && [ ! -d "$xxie_state" ]; }; then
-    printf '%s\n' 'XXIE 私有配置目录无效。' >&2
-    exit 2
-  elif [ -e "$xxie_state/enforced.json" ] || [ -L "$xxie_state/enforced.json" ]; then
-    node "$xxie_state/engine/xxie-gate.mjs" apply "<需求名>" --workspace .
-  else
-    printf '%s\n' '{"result":"unmanaged","actionTaken":false}'
-  fi
-elif [ -e .git ] || [ -L .git ]; then
-  printf '%s\n' '无法核实需求仓 Git 私有目录。' >&2
-  exit 2
-else
-  printf '%s\n' '{"result":"unmanaged","actionTaken":false}'
-fi
+node "<XXIE 项目入口>" apply "<需求名>" --workspace .
 ```
 
-收到 `eligible` 后才开始获准的工作。先生成暂存稿，再用同一私有入口的 `write` 写入 `prototypes/`。同一范围的小改复用有效开工证据。收到 `unmanaged` 时明确标记非受管并按项目原人工批准流程继续。其余报错时停在开工关并报告原因。
+收到 `eligible` 后开始。本阶段先生成暂存稿，再用同一入口的 `write` 写入 `prototypes/`。同一批准范围的小改可复用开工证据。`unmanaged` 沿用人工批准流程，其余报错则暂停并报告原因。
 
 ## 先走一遍用户流程
 

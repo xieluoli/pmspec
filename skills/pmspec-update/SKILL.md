@@ -23,7 +23,7 @@ node "<UPDATE_DIR>/scripts/update.mjs" --host codex --workspace "<需求仓>" --
 
 旧安装缺清单且存在差异时，使用 `--baseline <旧版 PMSpec Git 工作区>` 核对可信的旧版文件，仅采用可核对的字节。尚未安装本技能的 workspace 可直接用可信新版中的脚本启动迁移。
 
-Codex 项目可按[双关卡](../pmspec-apply/references/xxie-gates.md)说明运行已准备入口的 `xxieGateProbe`。升级只更新套件文件，保留项目已有 hook、信任决定、Git 私有策略及启用状态。维护者显式准备并验证后，才采用新的可信执行文件。再次升级可用差异报告核对已安装状态。
+Codex 升级结果中的 `xxieEntrypoint` 是 [共用阶段入口](../pmspec-apply/references/xxie-gates.md#阶段入口)。升级补齐缺失的入口并报告入口冲突，保留项目已有 hook、信任决定、Git 私有策略及启用状态。维护者按双关卡说明使用 `xxieGateProbe` 检查准备的审核能力。
 
 旧版更新器遇到项目自定义 `xxie.toml` 时，可从可信新版运行更新脚本。如果上游角色仍与安装清单一致，新版会保留本地角色并列入 `preserved`。上游角色和本地均有改动时，按冲突报告协调。
 

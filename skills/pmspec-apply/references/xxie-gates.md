@@ -2,6 +2,12 @@
 
 安装 PMSpec 后，项目默认沿用人工批准及原来的交付流程，状态为 `unmanaged`。项目维护者可以为 Codex 明确启用双关卡。启用后，经典 Apply 与 Artifacts 使用同一开工入口，并在草稿生成、分派及正式写入前检查。浏览器实测和独立 `prototype-review` 继续按[运行契约](runtime.md)完成。
 
+## 阶段入口
+
+经典 Apply、Artifacts 和合入共用 [可执行入口](../runtime/xxie-entry.mjs)。命令中的 `<XXIE 项目入口>` 取可信 Init 或 Update 报告里的 `xxieEntrypoint`。Git 工作区的入口是 Git common directory 下的 `pmspec-xxie-entry.mjs`。可以用 `git rev-parse --path-format=absolute --git-common-dir` 定位这个目录，链接工作树共用入口。纯目录使用可信套件中的同一文件。
+
+旧版更新器若只同步了技能文件，已启用项目使用可信新版 Update 补齐 Git 私有入口。遇到旧工作区缺入口时，可以从已核验的套件来源运行同一执行器，让它检查是否为 `unmanaged`。执行器确认私有配置、启用标记和执行文件后才派发受管操作。受管操作的第一跳使用本机 Git 私有入口。入口缺失或损坏时由维护者恢复，阶段操作暂停。
+
 ## 准备验证与启用
 
 维护者在可信检出或安装中执行准备，从项目根目录核对远端、规则、批准来源和允许披露的范围。准备动作复制执行文件到 Git common directory 下的 `pmspec-xxie/engine/`，在同一私有目录保存配置。同仓的链接工作树共用这套可信配置。
@@ -53,8 +59,8 @@ node "$gate" enable --workspace .
 
 ```sh
 node "$gate" plan apply borrow-a-book --workspace . --source '批准系统的决定标识' --brief "$approved_brief" > "$statement"
-node "$gate" apply borrow-a-book --workspace .
-node "$gate" write borrow-a-book --workspace . --input "$draft_html" --output index.html
+node "<XXIE 项目入口>" apply borrow-a-book --workspace .
+node "<XXIE 项目入口>" write borrow-a-book --workspace . --input "$draft_html" --output index.html
 ```
 
 在 Git 私有目录用 `borrow-a-book.apply.approval.json` 与 `borrow-a-book.apply.approval.sig` 保存签名声明与签名。`--brief` 与项目允许披露的文本至少提供一项。`apply` 也可在 `--` 后传入受信任的暂存稿生成命令。两种 Apply 的入口先于构思、分派或 HTML 生成，受信脚本只在通过以后启动。写入时重新核对开工证据和当前范围。
@@ -67,9 +73,9 @@ node "$gate" write borrow-a-book --workspace . --input "$draft_html" --output in
 
 ```sh
 node "$gate" plan merge borrow-a-book --workspace . --review "$review_sha" --source '批准系统的决定标识' --brief "$approved_brief" > "$statement"
-node "$gate" preflight borrow-a-book --workspace . --review "$review_sha"
-node "$gate" merge borrow-a-book --workspace . --review "$review_sha"
-node "$gate" merge-pr borrow-a-book --workspace . --pr "$pull_number"
+node "<XXIE 项目入口>" preflight borrow-a-book --workspace . --review "$review_sha"
+node "<XXIE 项目入口>" merge borrow-a-book --workspace . --review "$review_sha"
+node "<XXIE 项目入口>" merge-pr borrow-a-book --workspace . --pr "$pull_number"
 ```
 
 `preflight` 只读核对配置的远端目标、当前本机提交、交付范围、审批及浏览器与独立审核证据。缺本机提交时先按项目授权取回所需 Git 对象，再做预检。`merge` 发起或复用 XXIE 审阅，可作为自建 SCM 项目的审核入口。`merge-pr` 只用于显式启用的 GitHub 适配器，合入前再次核对目标与 PR head，并提交 GitHub 的 expected head 检查。实际合入仍受现有仓库权限约束。

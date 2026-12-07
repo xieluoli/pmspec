@@ -88,9 +88,11 @@ try {
     const projectConfig = join(workspace, '.codex/config.toml');
     const optOut = join(workspace, '.git/pmspec-xxie/policy.json');
     const enabledChoice = join(workspace, '.git/pmspec-xxie/enforced.json');
+    const privateEntry = join(workspace, '.git/pmspec-xxie-entry.mjs');
     const customXXIE = join(workspace, '.codex/agents/xxie.toml');
     const customRole = 'name = "xxie"\ndescription = "音序隔离样本"\ndeveloper_instructions = "保留既有试听路径。"\n';
     if (host === 'codex') {
+      git(workspace, 'init', '--quiet');
       await write(projectHooks, '{"hooks":{"SessionStart":[]}}\n');
       await write(projectConfig, '[features]\nhooks = false\n');
       await write(optOut, '{"repository":"github.com/example/fixture","enabled":false}\n');
@@ -109,6 +111,7 @@ try {
     const initialManifest = JSON.parse(await readFile(manifest, 'utf8'));
     assert.equal(initialManifest.revision, previous.revision);
     assert.equal(installed.report.xxieGateProbe, undefined);
+    assert.equal(installed.report.xxieEntrypoint, undefined);
     assert.equal(initialManifest.files[`${skillRoot}/${skill}`], createHash('sha256').update(text).digest('hex'));
     if (host === 'codex') await write(customXXIE, customRole);
 
@@ -139,12 +142,25 @@ try {
     assert.equal(await readFile(installedToDirectory, 'utf8'), '原始文件\n');
     await unlink(projectAddition);
     await chmod(installedSkill, 0o600);
+    if (host === 'codex') {
+      await symlink(installedSkill, privateEntry);
+      const conflict = update(installedScript, workspace, host, next, '--check');
+      assert.equal(conflict.status, 1);
+      assert.ok(conflict.report.conflicts.some(({ path }) => path === privateEntry));
+      await unlink(privateEntry);
+      const preview = update(installedScript, workspace, host, next, '--check');
+      assert.equal(preview.status, 0, preview.stderr);
+      assert.equal(preview.report.xxieEntrypoint, privateEntry);
+      await assert.rejects(access(privateEntry), { code: 'ENOENT' });
+    }
     const upgrade = update(installedScript, workspace, host, next, '--revision', next.revision);
     assert.equal(upgrade.status, 0, upgrade.stderr);
     assert.equal(upgrade.report.previousRevision, previous.revision);
     assert.equal(upgrade.report.revision, next.revision);
     if (host === 'codex') {
       assert.match(upgrade.report.xxieGateProbe, /pmspec-xxie\/engine\/xxie-gate\.mjs" probe --workspace \./u);
+      assert.equal(upgrade.report.xxieEntrypoint, privateEntry);
+      assert.deepEqual(await readFile(privateEntry), await readFile(join(workspace, skillRoot, 'pmspec-apply/runtime/xxie-entry.mjs')));
       assert.ok(upgrade.report.differences.some(change => change.path.endsWith('/xxie-gate-reviewer.mjs')));
       assert.ok(upgrade.report.preserved.includes('.codex/agents/xxie.toml'));
       assert.equal(await readFile(customXXIE, 'utf8'), customRole);
@@ -154,6 +170,7 @@ try {
       assert.equal(await readFile(enabledChoice, 'utf8'), '{"fixture":"existing activation bytes"}\n');
     } else {
       assert.equal(upgrade.report.xxieGateProbe, undefined);
+      assert.equal(upgrade.report.xxieEntrypoint, undefined);
     }
     assert.equal(await readFile(installedSkill, 'utf8'), changed);
     assert.equal((await stat(installedSkill)).mode & 0o777, 0o600);

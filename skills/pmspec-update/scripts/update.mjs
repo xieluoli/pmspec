@@ -3,8 +3,8 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  acquireInstallLock, codexGateProbe, collectPackage, findAgentNameConflicts, inspectInstallLock, isManagedTarget,
-  manifestRelative, parseManifest,
+  acquireInstallLock, codexEntrypointPackage, codexGateProbe, collectPackage, findAgentNameConflicts, inspectInstallLock,
+  isManagedTarget, manifestRelative, parseManifest, planCodexEntrypoint, publishCodexEntrypoint,
 } from '../../pmspec-init/scripts/inventory.mjs';
 import { hash, planFiles } from './plan.mjs';
 import { applyJournaled, equalState, hasJournal, inspectTarget, recoverJournal } from './transaction.mjs';
@@ -104,6 +104,10 @@ async function reconcile(workspace, options, temp) {
   }
   const { installed, preserved, conflicts, entries, differences } = await planFiles(workspace, tracked, incoming, Boolean(manifest));
   conflicts.push(...await findAgentNameConflicts(workspace, host, incoming.keys()));
+  const probe = codexGateProbe(incoming);
+  const entrypoint = await planCodexEntrypoint(workspace, probe ? incoming.get(codexEntrypointPackage)?.bytes : undefined);
+  if (entrypoint?.conflict) conflicts.push({ path: entrypoint.path, reason: entrypoint.conflict });
+  if (entrypoint?.missing) differences.push({ path: entrypoint.path, change: 'add' });
   const files = Object.fromEntries([...incoming.keys()].sort().map(path => [path, hash(incoming.get(path).bytes)]));
   const legacyBaseline = current.legacyBaseline ?? (baselineRevision ? {
     revision: baselineRevision,
@@ -118,13 +122,14 @@ async function reconcile(workspace, options, temp) {
   const manifestChanged = !equalState(manifest, nextManifest);
   if (options.check) await checkMaintenanceState(workspace, host);
   if (!options.check && !conflicts.length) {
+    await publishCodexEntrypoint(entrypoint);
     if (manifestChanged) entries.push({ path: manifestPath, before: manifest, after: nextManifest });
     await applyJournaled(workspace, host, entries);
   }
   console.info(JSON.stringify({
     host, workspace, check: Boolean(options.check), previousRevision: current.revision ?? baselineRevision ?? null, revision,
     applied: !options.check && !conflicts.length,
-    differences, manifestChanged, conflicts, preserved, xxieGateProbe: codexGateProbe(incoming),
+    differences, manifestChanged, conflicts, preserved, xxieEntrypoint: entrypoint?.path, xxieGateProbe: probe,
   }, null, 2));
   if (conflicts.length) process.exitCode = 1;
 }
