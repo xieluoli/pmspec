@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join, posix, relative, resolve } from 'node:path';
 import { xxieEntrypointName, xxieGitDirectory } from '../../pmspec-apply/runtime/xxie-entry.mjs';
+export { xxieEntrypointName, xxieGitDirectory };
 
 const legacySkills = ['pmspec-init', 'pmspec-explore', 'pmspec-propose', 'pmspec-apply-artifacts', 'pmspec-apply', 'pmspec-review'];
 
@@ -27,17 +28,22 @@ export function codexGateProbe(files) {
 }
 
 export const codexEntrypointPackage = '.agents/skills/pmspec-apply/runtime/xxie-entry.mjs';
+export const codexEntrypointJournalName = '.pmspec-update-codex-xxie.journal';
 
-export async function planCodexEntrypoint(workspace, bytes) {
+export async function planCodexEntrypoint(workspace, bytes, { common, previousDigest } = {}) {
   if (!bytes) return null;
-  const common = xxieGitDirectory(workspace);
   if (!common) return { path: join(workspace, codexEntrypointPackage) };
   const path = join(common, xxieEntrypointName);
   const existing = await statIfPresent(path);
-  if (!existing) return { path, bytes, missing: true };
-  const matches = existing.isFile() && existing.size === bytes.length && !(existing.mode & 0o022) &&
-    (await readFile(path)).equals(bytes);
-  return { path, conflict: matches ? undefined : '已有 Git 私有 XXIE 入口与可信套件不同，请核对后迁移。' };
+  if (!existing) return { path, bytes, before: null, missing: true };
+  if (existing.isFile() && !(existing.mode & 0o022)) {
+    const current = await readFile(path);
+    if (current.equals(bytes)) return { path };
+    if (previousDigest && createHash('sha256').update(current).digest('hex') === previousDigest) {
+      return { path, bytes, before: { kind: 'file', mode: existing.mode & 0o777, bytes: current } };
+    }
+  }
+  return { path, conflict: '已有 Git 私有 XXIE 入口与可信套件不同，请核对后迁移。' };
 }
 
 export async function publishCodexEntrypoint(entrypoint) {
@@ -145,7 +151,22 @@ export async function inspectInstallLock(workspace, host) {
     states.find(({ status }) => status === 'stale') ?? states[0];
 }
 
-export async function acquireInstallLock(workspace, host) {
+export async function acquireInstallLock(workspace, host, common) {
+  const release = await acquireWorkspaceLock(workspace, host);
+  if (!common || common === workspace) return release;
+  try {
+    const releaseCommon = await acquireWorkspaceLock(common, host);
+    return async () => {
+      try { await releaseCommon(); }
+      finally { await release(); }
+    };
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+
+async function acquireWorkspaceLock(workspace, host) {
   const owner = { schema: 1, machine: hostname(), pid: process.pid, token: randomUUID() };
   let state;
   for (let attempt = 0; attempt < 3; attempt += 1) {

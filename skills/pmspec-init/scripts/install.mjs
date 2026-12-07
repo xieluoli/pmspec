@@ -5,9 +5,9 @@ import { constants } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  acquireInstallLock, blockedDirectory, codexEntrypointPackage, codexGateProbe, collectSkills, findAgentNameConflicts,
-  journalRelative, manifestRelative, packageRoots, parseManifest, planCodexEntrypoint, publishCodexEntrypoint,
-  skillNames, statIfPresent,
+  acquireInstallLock, blockedDirectory, codexEntrypointJournalName, codexEntrypointPackage, codexGateProbe, collectSkills,
+  findAgentNameConflicts, journalRelative, manifestRelative, packageRoots, parseManifest, planCodexEntrypoint,
+  publishCodexEntrypoint, skillNames, statIfPresent, xxieGitDirectory,
 } from './inventory.mjs';
 
 const argumentsList = process.argv.slice(2);
@@ -35,6 +35,7 @@ const manifestPath = join(workspace, manifestRelative(options.host));
 const probe = codexGateProbe(packageFiles);
 const launcher = probe && packageFiles.get(codexEntrypointPackage);
 const launcherBytes = launcher && await readFile(launcher);
+const common = launcherBytes && xxieGitDirectory(workspace);
 
 function sourceRevision() {
   const sourceRoot = dirname(skillsRoot);
@@ -126,7 +127,11 @@ async function planInstallation() {
       }
     }
   }
-  const entrypoint = await planCodexEntrypoint(workspace, launcherBytes);
+  if (common) {
+    const journal = join(common, codexEntrypointJournalName);
+    if (await statIfPresent(journal)) conflictReasons.set(journal, '存在未完成的 Git 私有升级事务，请执行 pmspec-update 恢复');
+  }
+  const entrypoint = await planCodexEntrypoint(workspace, launcherBytes, { common });
   if (entrypoint?.conflict) conflictReasons.set(entrypoint.path, entrypoint.conflict);
   const conflicts = [...conflictReasons].map(([path, reason]) => ({ path: relative(workspace, path), reason }));
   const missing = [...missingDirectories, ...copies.map(copy => copy.target), ...(manifestMissing ? [manifestPath] : [])]
@@ -174,7 +179,7 @@ async function install({ copies, sourceHashes, missingDirectories, manifestMissi
 }
 let plan = await planInstallation();
 if (!options.check && !plan.blocked && plan.newFiles) {
-  const release = await acquireInstallLock(workspace, options.host);
+  const release = await acquireInstallLock(workspace, options.host, common);
   try {
     plan = await planInstallation();
     if (!plan.blocked && plan.newFiles) await install(plan);
