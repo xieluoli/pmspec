@@ -6,11 +6,11 @@ import { parseArgs } from 'node:util';
 import { applyContext, digest, exec, gitWorkspace, jsonDigest, liveTarget, mergeContext, regularBytes, safePath,
   safeReviewText } from './xxie-gate-context.mjs';
 import { authorize, statement } from './xxie-gate-evidence.mjs';
-import { mergePullRequest, pullRequest } from './xxie-gate-github.mjs';
+import { pullRequest } from './xxie-gate-github.mjs';
 import { disableProject, effectivePolicy, enableProject, managedProject, preparedProject, prepareProject, privateEntrypoint } from './xxie-gate-project.mjs';
 import { probeReviewer, reviewInstructions, runReview } from './xxie-gate-reviewer.mjs';
 
-const usage = '用法：xxie-gate.mjs [status|prepare|probe|enable|disable] 或 [plan <apply|merge>|apply|write|preflight|merge|merge-pr] <需求名> --workspace <工作区>';
+const usage = '用法：xxie-gate.mjs [status|prepare|probe|enable|disable] 或 [plan <apply|merge>|apply|write|preflight|merge|review-pr] <需求名> --workspace <工作区>';
 const summary = value => console.log(JSON.stringify(value, null, 2));
 const entrypoint = fileURLToPath(import.meta.url);
 let subject;
@@ -98,6 +98,7 @@ function main() {
     },
   });
   const [command] = args;
+  if (command === 'merge-pr') throw new Error('请运行 review-pr。实际合入须由托管端核验评审提交与目标分支。');
   const setupOptions = { status: [], prepare: ['policy', 'rules'], probe: ['live'], enable: [], disable: [] };
   const repo = gitWorkspace(options.workspace ?? process.cwd());
   if (Object.hasOwn(setupOptions, command)) {
@@ -112,18 +113,18 @@ function main() {
   const [stage, name] = planning ? args.slice(1) : [
     ['apply', 'write'].includes(command) ? 'apply' : 'merge', args[1],
   ];
-  if (!['plan', 'apply', 'write', 'preflight', 'merge', 'merge-pr'].includes(command) ||
+  if (!['plan', 'apply', 'write', 'preflight', 'merge', 'review-pr'].includes(command) ||
       !['apply', 'merge'].includes(stage) || !name || args.length !== (planning ? 3 : 2) ||
       ['live', 'rules', 'policy'].some(key => Object.hasOwn(options, key))) throw new Error(usage);
   if (generator && (command !== 'apply' || !generator.length)) throw new Error('只有 apply 可在 -- 后指定暂存稿生成命令。');
   const dryRun = Boolean(options['dry-run']);
-  if ((options.target && ((!planning && !dryRun) || stage !== 'merge')) ||
-      (options.pr && command !== 'merge-pr') || (options.review && (stage !== 'merge' || command === 'merge-pr')) ||
+  if ((options.target && ((!planning && !dryRun) || stage !== 'merge' || command === 'review-pr')) ||
+      (options.pr && command !== 'review-pr') || (options.review && (stage !== 'merge' || command === 'review-pr')) ||
       (!planning && (options.source || options.expires || options.brief))) throw new Error(usage);
 
   const project = planning && repo ? preparedProject(repo) : managedProject(repo);
   if (!project) {
-    if (generator || ['write', 'merge-pr'].includes(command)) throw new Error('项目未启用关卡，入口没有执行操作。');
+    if (generator || ['write', 'review-pr'].includes(command)) throw new Error('项目未启用关卡，入口没有执行操作。');
     summary({ result: 'unmanaged', actionTaken: false });
     return;
   }
@@ -132,8 +133,8 @@ function main() {
   const policy = effectivePolicy(project.config, name);
   const contextFor = () => {
     if (stage === 'apply') return applyContext(repo, policy);
-    const review = command === 'merge-pr' ? pullRequest(repo, policy, options.pr) : options.review;
     const target = options.target ?? liveTarget(repo, policy);
+    const review = command === 'review-pr' ? pullRequest(repo, policy, options.pr, target) : options.review;
     return mergeContext(repo, policy, review, target);
   };
   const context = contextFor();
@@ -152,20 +153,19 @@ function main() {
     summary({ result: command === 'preflight' ? 'preflight' : 'eligible', actionTaken: false, reviewStatus, ...subject });
     return;
   }
-  if (generator || command === 'write' || command === 'merge-pr') {
+  if (generator || command === 'write' || command === 'review-pr') {
     const active = managedProject(repo);
     if (!active || active.fingerprint !== project.fingerprint || active.engine !== project.engine ||
         jsonDigest(contextFor().claim) !== jsonDigest(subject)) {
-      throw new Error('生成、写入或合入前的版本或可信配置发生变化，请重新执行关卡。');
+      throw new Error('关卡执行期间版本或可信配置发生变化，请重新执行关卡。');
     }
     authorize(repo, policy, context, { dryRun: true });
   }
   if (command === 'write') {
     const written = writePrototype(repo, policy, options, regularBytes(options.input), before);
     summary({ result: 'written', reviewStatus, path: written, ...subject });
-  } else if (command === 'merge-pr') {
-    mergePullRequest(repo, policy, options.pr, subject.review);
-    summary({ result: 'merge-requested', pr: options.pr, reviewStatus, ...subject });
+  } else if (command === 'review-pr') {
+    summary({ result: 'eligible', actionTaken: false, pr: options.pr, reviewStatus, ...subject });
   } else if (generator) {
     const [program, ...generatorArgs] = generator;
     exec(program, generatorArgs, repo.root, { timeout: 0 });

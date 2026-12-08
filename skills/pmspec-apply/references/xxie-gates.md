@@ -25,9 +25,9 @@ node "$gate" enable --workspace .
 
 `--rules` 接收经维护者审核的项目 XXIE Markdown 规则，省略时固定使用准备来源中的[经验本](../../pmspec-propose/references/xxie-guide.md)。项目现有角色文件可以继续定制。门禁只加载准备时选定的规则文本，并对独立 XXIE 叠加只读约束。它从 Git 私有目录读取同一配置，探测和实际任务使用同一模型，`reviewModel: null` 使用 Codex 隔离实例的默认模型。
 
-`probe --live` 和 `enable` 只发送虚构图书馆任务。启用条件包括有效配置、可验证的私有执行文件和真实命名派发通过。先接通审批来源再启用。重复准备与启用可核对已有结果。维护者可用 `disable` 明确切回人工流程，再用可信版本重新准备、探测与启用。Init 和 Update 只安装或更新套件，已准备的执行文件和启用标记受项目维护者管理。启用后遇到坏配置、变更的私有执行文件、无效凭证或服务不可用时，入口报告原因并阻断。
+`probe --live` 和 `enable` 只发送虚构图书馆任务。启用前先通过可信 Init 或 Update 安装入口并接通审批来源。启用需有效配置、可验证的私有执行文件和真实命名派发通过。维护者可用 `disable` 明确切回人工流程，再用可信版本重新准备、探测与启用。Init 和 Update 保留已准备的执行文件和启用状态。启用后遇到坏配置、缺失的启用标记、变更的私有执行文件、无效凭证或服务不可用时，入口报告原因并阻断。
 
-可信配置示例。`repository` 可省略，准备时固定实际远端身份。`remote` 和 `targetBranch` 默认 `origin` 与 `main`。`adapter` 默认 `preflight`，经确认需要让入口实际合入时，GitHub 项目可明确选择 `github`。
+可信配置示例。`repository` 可省略，准备时固定实际远端身份。`remote` 和 `targetBranch` 默认 `origin` 与 `main`。`adapter` 默认 `preflight`，GitHub 项目可选择 `github` 来按 PR 编号获取评审提交。
 
 ```json
 {
@@ -69,7 +69,7 @@ node "<XXIE 项目入口>" write borrow-a-book --workspace . --input "$draft_htm
 
 在已批准的 Proposal、Mindline、依赖和摘录保持一致时，原型文案小改可沿用开工证据。范围文件字节变化时，原凭证暂停使用。若变化只是文案或凭证到期，请由可信批准来源核对原决定、当前版本和范围，再使用同一决定标识续签。真正改变业务行为时取得对应的新批准。过期表示执行凭证需续期，原产品决定仍按其真实来源核实。套件没有自动把新文案归类为同范围或自动续期。
 
-## 合入预检与执行
+## 原型交付的合入预检
 
 项目在 Git 私有目录保存 `borrow-a-book.browser.json` 和 `borrow-a-book.prototype-review.json`。每份报告含 `kind`、`repository`、`requirement`、精确 `review` SHA、`result: "pass"`、`source` 及未来 `expires`。批准者核对两份报告、必改项和实际交付，再签署包含报告哈希的合入声明。
 
@@ -77,13 +77,13 @@ node "<XXIE 项目入口>" write borrow-a-book --workspace . --input "$draft_htm
 node "$gate" plan merge borrow-a-book --workspace . --review "$review_sha" --source '批准系统的决定标识' --brief "$approved_brief" > "$statement"
 node "<XXIE 项目入口>" preflight borrow-a-book --workspace . --review "$review_sha"
 node "<XXIE 项目入口>" merge borrow-a-book --workspace . --review "$review_sha"
-node "<XXIE 项目入口>" merge-pr borrow-a-book --workspace . --pr "$pull_number"
+node "<XXIE 项目入口>" review-pr borrow-a-book --workspace . --pr "$pull_number"
 ```
 
-`preflight` 只读核对配置的远端目标、当前本机提交、交付范围、审批及浏览器与独立审核证据。缺本机提交时先按项目授权取回所需 Git 对象，再做预检。`merge` 发起或复用 XXIE 审阅，可作为自建 SCM 项目的审核入口。`merge-pr` 只用于显式启用的 GitHub 适配器，合入前再次核对目标与 PR head，并提交 GitHub 的 expected head 检查。实际合入仍受现有仓库权限约束。
+`preflight` 核对配置的远端目标、本机提交、交付范围、审批及浏览器与独立审核证据。缺本机提交时先按项目授权取回所需 Git 对象，再做预检。`merge` 发起或复用 XXIE 审阅。`review-pr` 从配置的 GitHub 仓库读取 PR 的目标和 head，审核后再次核对并返回两端提交。两者均只做审核，托管端执行合入时须验证实际目标和评审提交，并遵守现有仓库权限。先前试点的 `merge-pr` 已停用。试点期间已准备的旧引擎由维护者从可信套件重新准备并验证。
 
 合入声明与签名使用 `borrow-a-book.merge.approval.json` 和 `borrow-a-book.merge.approval.sig`。目标分支向前移动但相关路径未变化时，可复用同一评审提交的有效证据。候选提交、相关依赖、交付报告变化或有效期届满均需要相应的新证明。
 
 ## 可选 hook 与仓库边界
 
-现有 hook 继续由项目维护者管理。可核对[项目模板](../assets/xxie-gate-hooks.json)后合并至项目 `.codex/hooks.json`，在 Codex hook 界面核对来源并完成首次信任。模板识别需求原型的部分直接编辑和 GitHub 合入命令。遇到不受支持的 hook 或异常时，已启用的正式入口仍执行自己的检查。服务器上的合并队列、并发变更、直接推送、网页及其他客户端操作由仓库保护规则约束。 [Codex hooks 文档](https://learn.chatgpt.com/docs/hooks)
+现有 hook 继续由项目维护者管理。可核对[项目模板](../assets/xxie-gate-hooks.json)后合并至项目 `.codex/hooks.json`，在 Codex hook 界面核对来源并完成首次信任。模板识别需求原型的部分直接编辑和合入原型的 GitHub 命令。遇到不受支持的 hook 或异常时，已启用的正式入口仍执行自己的检查。服务器上的合并队列、并发变更、直接推送、网页及其他客户端操作由仓库保护规则约束。 [Codex hooks 文档](https://learn.chatgpt.com/docs/hooks)

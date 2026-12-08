@@ -43,7 +43,7 @@ const commit = message => {
 };
 const calls = () => existsSync(audit) ? readFileSync(audit, 'utf8').trimEnd().split('\n').length : 0;
 const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GATE_REVIEW_LOG: audit, GATE_MERGE_LOG: mergeAudit };
-const stages = new Set(['status', 'apply', 'preflight', 'merge', 'merge-pr', 'write']);
+const stages = new Set(['status', 'apply', 'preflight', 'merge', 'merge-pr', 'review-pr', 'write']);
 const run = (args, moreEnv = {}) => spawnSync(process.execPath, [
   stages.has(args[0]) ? privateEntry : args[0] === 'prepare' || !existsSync(engine) ? cli : engine,
   '--workspace', repo, ...args,
@@ -127,7 +127,7 @@ try {
   write('src/icon.bin', Buffer.from([0, 253, 254, 255]));
   const target = commit('base');
   const delivery = readFileSync(join(skills, 'pmspec-apply/references/delivery.md'), 'utf8');
-  assert.match(delivery, /```sh\nnode "<XXIE 项目入口>" merge-pr "<需求名>" --workspace \. --pr "<PR 编号>"\n```/u);
+  assert.match(delivery, /```sh\nnode "<XXIE 项目入口>" review-pr "<需求名>" --workspace \. --pr "<PR 编号>"\n```/u);
   const approver = generateKeyPairSync('ed25519');
   const otherSigner = generateKeyPairSync('ed25519');
   const policy = {
@@ -211,8 +211,13 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args[0] !== 'pr') process.exit(5);
 if (args[1] === 'view') {
-  console.log(JSON.stringify({ state: 'OPEN', isDraft: false, baseRefName: 'main',
-    headRefOid: process.env.GATE_REVIEW_SHA, files: [{ path: args[2] === '44' ? 'README.md' : ${JSON.stringify(prototype)} }] }));
+  const assert = require('node:assert/strict');
+  assert.equal(args[args.indexOf('--repo') + 1], ${JSON.stringify(identity)});
+  const git = require('node:child_process').execFileSync;
+  const baseRefOid = process.env.GATE_BASE_SHA || git('git', ['rev-parse', 'refs/heads/main'], { encoding: 'utf8' }).trim();
+  console.log(JSON.stringify({ state: 'OPEN', isDraft: false, baseRefName: 'main', baseRefOid,
+    headRefOid: process.env.GATE_REVIEW_SHA, files: [{ path: args[2] === '44' ? 'README.md' :
+      args[2] === '45' ? ${JSON.stringify(folder + '/proposal.md')} : ${JSON.stringify(prototype)} }] }));
 } else if (args[1] === 'merge') {
   fs.appendFileSync(process.env.GATE_MERGE_LOG, JSON.stringify(args) + '\\n');
 } else process.exit(5);
@@ -220,6 +225,18 @@ if (args[1] === 'view') {
 
   assert.equal(allowed(['probe']).model, 'fixture-model');
   assert.equal(allowed(['probe']).liveReview, 'unchecked');
+  renameSync(privateEntry, privateEntry + '.backup');
+  blocked(['enable'], /安装 Git 私有 XXIE 入口/u);
+  renameSync(privateEntry + '.backup', privateEntry);
+  const installLock = join(repo, '.git/.pmspec-update-codex.lock');
+  mkdirSync(installLock);
+  blocked(['enable'], /项目正在升级/u);
+  rmSync(installLock, { recursive: true });
+  const stageDelivery = join(skills, 'pmspec-apply/references/delivery.md');
+  const stageDeliveryBytes = readFileSync(stageDelivery, 'utf8');
+  writeFileSync(stageDelivery, stageDeliveryBytes.replace(' review-pr ', ' merge-pr '));
+  blocked(['enable'], /安装完整的 XXIE 阶段入口/u);
+  writeFileSync(stageDelivery, stageDeliveryBytes);
   assert.equal(allowed(['probe', '--live']).liveReview, 'passed');
   blocked(['probe', '--live'], /评审未完成/u, { GATE_FIXTURE_DECISION: 'offline' });
   blocked(['enable'], /model_not_found/u, { GATE_FIXTURE_DECISION: 'model-unavailable' });
@@ -265,7 +282,7 @@ if (args[1] === 'view') {
   blocked(kickoff(), /符号链接/u);
   rmSync(engine);
   writeFileSync(engine, branchCode);
-  blocked(['merge-pr', requirement, '--pr', '41'], /可信执行文件发生变化/u);
+  blocked(['review-pr', requirement, '--pr', '41'], /可信执行文件发生变化/u);
   renameSync(engine + '.old', engine);
   rmSync(engine + '.candidate');
   renameSync(state, state + '.saved');
@@ -363,8 +380,9 @@ if (args[1] === 'view') {
   git('switch', '-c', 'review');
   const review = commit('prototype');
   const mergeArgs = ['merge', requirement, '--review', review];
-  const mergePr = ['merge-pr', requirement, '--pr', '41'];
-  blocked(mergePr, /approval\.json/u, { GATE_REVIEW_SHA: review });
+  const reviewPr = ['review-pr', requirement, '--pr', '41'];
+  const previousMergeCommand = ['merge-pr', requirement, '--pr', '41'];
+  blocked(reviewPr, /approval\.json/u, { GATE_REVIEW_SHA: review });
   assert.ok(!existsSync(mergeAudit));
   for (const kind of ['browser', 'prototype-review']) {
     writeFileSync(join(state, `${requirement}.${kind}.json`), JSON.stringify({
@@ -396,11 +414,14 @@ if (args[1] === 'view') {
   const afterAdvance = allowed(mergeArgs);
   assert.equal(afterAdvance.reviewStatus, 'reused');
   assert.equal(afterAdvance.target.commit, newerMain);
-  assert.equal(allowed(mergePr, { GATE_REVIEW_SHA: review }).result, 'merge-requested');
-  const actualMergeCall = JSON.parse(readFileSync(mergeAudit, 'utf8').trim());
-  assert.ok(actualMergeCall.includes('--match-head-commit'));
-  assert.equal(actualMergeCall.at(-1), review);
-  assert.ok(!actualMergeCall.includes('--admin'));
+  const prCheck = allowed(reviewPr, { GATE_REVIEW_SHA: review });
+  assert.equal(prCheck.result, 'eligible');
+  assert.equal(prCheck.actionTaken, false);
+  assert.equal(prCheck.review, review);
+  assert.equal(prCheck.target.commit, newerMain);
+  blocked(reviewPr, /目标提交与当前远端目标不一致/u, { GATE_REVIEW_SHA: review, GATE_BASE_SHA: target });
+  blocked(previousMergeCommand, /实际合入须由托管端/u, { GATE_REVIEW_SHA: review });
+  assert.ok(!existsSync(mergeAudit));
   git('switch', 'review');
   write(prototype, '<html>新评审版本</html>');
   const newReview = commit('new review SHA');
@@ -425,15 +446,25 @@ if (args[1] === 'view') {
   assert.equal(hookEvent('apply_patch', '*** Update File: README.md'), undefined);
   assert.equal(hookEvent('Bash', 'gh pr merge 41'), 'deny');
   assert.equal(hookEvent('exec_command', 'gh pr merge 41'), 'deny');
+  assert.equal(hookEvent('Bash', 'gh pr merge 41 --repo=github.com/example/library-prd'), 'deny');
+  assert.equal(hookEvent('Bash', 'gh pr merge 41 --repo=enterprise.example/example/library-prd'), undefined);
   assert.equal(hookEvent('Bash', 'gh pr merge 44'), undefined);
+  assert.equal(hookEvent('Bash', 'gh pr merge 45'), undefined);
   assert.equal(hookEvent('Bash', 'gh pr merge 41 --repo="example/another-project"'), undefined);
   assert.equal(hookEvent('Bash', 'echo gh pr merge 41'), undefined);
   const invalidHookInput = spawnSync(process.execPath, [hook], { input: 'invalid event', encoding: 'utf8' });
   assert.deepEqual(JSON.parse(invalidHookInput.stdout), {});
   rmSync(join(state, `${requirement}.apply.approval.sig`));
   blocked(draft(), /approval\.sig/u);
+  renameSync(join(state, 'enforced.json'), join(state, 'enforced.json.backup'));
+  blocked(['status'], /启用标记缺失/u);
+  blocked([skillCommand('pmspec-apply-artifacts'), requirement], /启用标记缺失/u);
+  renameSync(join(state, 'enforced.json.backup'), join(state, 'enforced.json'));
   assert.deepEqual(allowed(['disable']), { result: 'unmanaged', changed: true });
   assert.deepEqual(allowed(['disable']), { result: 'unmanaged', changed: false });
+  writeFileSync(policyPath, JSON.stringify({ ...JSON.parse(enabled), enabled: true }));
+  blocked(['disable'], /预览版启用选择/u);
+  writeFileSync(policyPath, enabled);
   blocked(kickoff(), /未启用关卡/u);
   for (const skill of applySkills) assert.equal(JSON.parse(skillEntry(skill).stdout).result, 'unmanaged');
 
@@ -467,10 +498,10 @@ if (args[1] === 'view') {
   assert.equal(scmCheck.reviewStatus, 'required');
   assert.equal(calls(), beforePreflight);
   assert.equal(allowed(['merge', requirement, '--review', scmReview]).reviewStatus, 'reviewed');
-  blocked(mergePr, /缺少明确的合入适配器/u);
+  blocked(reviewPr, /平台无关的合入预检/u);
   git('remote', 'set-url', 'company', 'https://other.example.test/team/library-prd.git');
   blocked(['preflight', requirement, '--review', scmReview], /实际远端与可信配置/u);
-  console.info('通过：两种 Apply 入口、显式启用与故障阻断、可信角色和最小披露、时效与范围复验、GitHub 预期 head、自建 SCM 预检');
+  console.info('通过：两种 Apply 入口、显式启用与故障阻断、可信角色和最小披露、时效与范围复验、GitHub 两端提交及只读审阅、自建 SCM 预检');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

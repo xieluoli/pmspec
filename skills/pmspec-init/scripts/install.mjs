@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  acquireInstallLock, blockedDirectory, codexEntrypointJournalName, codexEntrypointPackage, codexGateProbe, collectSkills,
+  acquireInstallLock, blockedDirectory, codexEntrypointJournalName, codexEntrypointPackage, codexGateDelivery, codexGateProbe, collectSkills,
   findAgentNameConflicts, journalRelative, manifestRelative, packageRoots, parseManifest, planCodexEntrypoint,
   publishCodexEntrypoint, skillNames, statIfPresent, xxieGitDirectory,
 } from './inventory.mjs';
@@ -32,7 +32,8 @@ const workspaceBlocker = await blockedDirectory(workspace);
 if (workspaceBlocker) throw new Error(`${workspaceBlocker.reason}：${workspaceBlocker.path}`);
 await lstat(workspace); // Both modes require an existing workspace.
 const manifestPath = join(workspace, manifestRelative(options.host));
-const probe = codexGateProbe(packageFiles);
+const delivery = packageFiles.get(codexGateDelivery);
+const probe = codexGateProbe(packageFiles, delivery && await readFile(delivery, 'utf8'));
 const launcher = probe && packageFiles.get(codexEntrypointPackage);
 const launcherBytes = launcher && await readFile(launcher);
 const common = launcherBytes && xxieGitDirectory(workspace);

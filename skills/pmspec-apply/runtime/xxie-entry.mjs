@@ -38,6 +38,24 @@ function regularFile(path) {
   return readFileSync(path);
 }
 
+function legacyOptIn(state) {
+  try {
+    return JSON.parse(regularFile(join(state, 'policy.json')))?.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+export function gateOptIn(common) {
+  if (!common) return false;
+  const state = join(common, 'pmspec-xxie');
+  const info = stat(state);
+  if (!info) return false;
+  if (!info.isDirectory()) throw new Error('XXIE 私有配置目录无效。');
+  if (stat(join(state, 'setup.lock'))) throw new Error('XXIE 正在准备或切换启用状态，请完成后再回退。');
+  return Boolean(stat(join(state, 'enforced.json')) || stat(join(state, 'activation-required'))) || legacyOptIn(state);
+}
+
 function verifiedEngine(common, state, enforcement) {
   if (here !== join(common, xxieEntrypointName) || !stat(here)?.isFile()) {
     throw new Error('受管项目须通过 Init 或 Update 安装的 Git 私有 XXIE 入口运行。');
@@ -58,8 +76,9 @@ function main(args) {
     allowPositionals: true, strict: false,
   });
   const [command] = positionals;
-  if (!['status', 'apply', 'write', 'preflight', 'merge', 'merge-pr'].includes(command)) {
-    throw new Error('使用 XXIE 入口运行 status、apply、write、preflight、merge 或 merge-pr。');
+  if (command === 'merge-pr') throw new Error('请运行 review-pr。实际合入须由托管端核验评审提交与目标分支。');
+  if (!['status', 'apply', 'write', 'preflight', 'merge', 'review-pr'].includes(command)) {
+    throw new Error('使用 XXIE 入口运行 status、apply、write、preflight、merge 或 review-pr。');
   }
   const common = xxieGitDirectory(values.workspace ?? process.cwd());
   if (common) {
@@ -73,12 +92,11 @@ function main(args) {
       if (result.error) throw result.error;
       return result.status ?? 2;
     }
+    if (stat(join(state, 'activation-required'))) throw new Error('XXIE 启用标记缺失，请由维护者恢复或显式停用。');
     // An explicit preview-era opt-in should be migrated, not treated as unmanaged.
-    let legacy;
-    try { legacy = JSON.parse(regularFile(join(state, 'policy.json'))); } catch { /* No enforcement marker. */ }
-    if (legacy?.enabled === true) throw new Error('项目已有预览版启用选择，请从可信版本重新准备及验证。');
+    if (legacyOptIn(state)) throw new Error('项目已有预览版启用选择，请从可信版本重新准备及验证。');
   }
-  if (['write', 'merge-pr'].includes(command) || separator >= 0) {
+  if (['write', 'review-pr'].includes(command) || separator >= 0) {
     throw new Error('项目未启用关卡，入口没有执行操作。');
   }
   console.log(JSON.stringify({ result: 'unmanaged', actionTaken: false }));

@@ -3,7 +3,8 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  acquireInstallLock, codexEntrypointPackage, codexGateProbe, collectPackage, findAgentNameConflicts, inspectInstallLock,
+  acquireInstallLock, codexEntrypointPackage, codexGateDelivery, codexGateProbe, collectPackage, findAgentNameConflicts,
+  gateOptIn, inspectInstallLock,
   isManagedTarget, manifestRelative, parseManifest, planCodexEntrypoint, xxieEntrypointName, xxieGitDirectory,
 } from '../../pmspec-init/scripts/inventory.mjs';
 import { hash, planFiles } from './plan.mjs';
@@ -94,6 +95,10 @@ async function reconcile(workspace, options, temp, common) {
   const acceptedLegacy = options.source && current.legacyBaseline?.revision === revision ? current.legacyBaseline : null;
   let incoming = await readPackage(snapshot, host, { legacy: Boolean(options.source), strictLegacy: !acceptedLegacy });
   if (acceptedLegacy) incoming = legacySubset(incoming, acceptedLegacy);
+  const probe = codexGateProbe(incoming, incoming.get(codexGateDelivery)?.bytes.toString('utf8'));
+  if (!probe && gateOptIn(common)) {
+    throw new Error('已启用或预览版已选择启用 XXIE。请使用包含完整阶段入口的套件。');
+  }
 
   let baselineRevision;
   const tracked = new Map(Object.entries(current.files ?? {}));
@@ -104,7 +109,6 @@ async function reconcile(workspace, options, temp, common) {
   }
   const { installed, preserved, conflicts, entries, differences } = await planFiles(workspace, tracked, incoming, Boolean(manifest));
   conflicts.push(...await findAgentNameConflicts(workspace, host, incoming.keys()));
-  const probe = codexGateProbe(incoming);
   const entrypoint = await planCodexEntrypoint(workspace, probe ? incoming.get(codexEntrypointPackage)?.bytes : undefined, {
     common, previousDigest: tracked.get(codexEntrypointPackage),
   });

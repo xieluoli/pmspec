@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join, posix, relative, resolve } from 'node:path';
-import { xxieEntrypointName, xxieGitDirectory } from '../../pmspec-apply/runtime/xxie-entry.mjs';
-export { xxieEntrypointName, xxieGitDirectory };
+import { gateOptIn, xxieEntrypointName, xxieGitDirectory } from '../../pmspec-apply/runtime/xxie-entry.mjs';
+export { gateOptIn, xxieEntrypointName, xxieGitDirectory };
 
 const legacySkills = ['pmspec-init', 'pmspec-explore', 'pmspec-propose', 'pmspec-apply-artifacts', 'pmspec-apply', 'pmspec-review'];
 
@@ -19,10 +19,18 @@ export function journalRelative(host) {
   return `pmspec/.pmspec-update-${host}.journal`;
 }
 
-export function codexGateProbe(files) {
-  const gate = '.agents/skills/pmspec-apply/scripts/xxie-gate.mjs';
-  const reviewer = '.agents/skills/pmspec-apply/scripts/xxie-gate-reviewer.mjs';
-  if (files.has(gate) && files.has(reviewer) && files.has('.codex/agents/xxie.toml')) {
+export const codexGateDelivery = '.agents/skills/pmspec-apply/references/delivery.md';
+
+export function codexGateProbe(files, delivery) {
+  const apply = '.agents/skills/pmspec-apply/';
+  const filesRequired = [
+    codexEntrypointPackage, codexGateDelivery, '.codex/agents/xxie.toml', '.agents/skills/pmspec-apply-artifacts/SKILL.md',
+    ...['SKILL.md', 'scripts/xxie-gate.mjs', 'scripts/xxie-gate-context.mjs',
+      'scripts/xxie-gate-project.mjs', 'scripts/xxie-gate-evidence.mjs', 'scripts/xxie-gate-reviewer.mjs',
+      'scripts/xxie-gate-github.mjs', 'scripts/xxie-gate-hook.mjs'].map(path => apply + path),
+  ];
+  // The preview package's direct merge command does not meet the installed gate contract.
+  if (filesRequired.every(path => files.has(path)) && delivery?.includes('node "<XXIE 项目入口>" review-pr ')) {
     return 'node "$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie/engine/xxie-gate.mjs" probe --workspace .';
   }
 }

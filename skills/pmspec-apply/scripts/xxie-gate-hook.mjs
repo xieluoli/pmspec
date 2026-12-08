@@ -3,7 +3,6 @@ import { relative, resolve } from 'node:path';
 import { exec, gitWorkspace } from './xxie-gate-context.mjs';
 import { managedProject } from './xxie-gate-project.mjs';
 
-const productPath = /^pmspec\/changes\/[^/]+\//u;
 const artifactPath = /^pmspec\/changes\/[^/]+\/prototypes\//u;
 
 function denied(reason) {
@@ -40,13 +39,13 @@ function inspect(event) {
     if (project?.config.adapter !== 'github') return {};
     const { repository, targetBranch } = project.config;
     const name = repository.slice('github.com/'.length);
-    const explicitRepo = command.match(/(?:^|\s)(?:--repo|-R)(?:=|\s+)["']?([\w.-]+\/[\w.-]+)/u)?.[1];
-    if (explicitRepo && explicitRepo.toLowerCase() !== name.toLowerCase()) return {};
+    const explicitRepo = command.match(/(?:^|\s)(?:--repo|-R)(?:=|\s+)["']?((?:[\w.-]+(?::\d+)?\/)?[\w.-]+\/[\w.-]+)(?=["'\s]|$)/u)?.[1];
+    if (explicitRepo && ![repository, name].some(value => value.toLowerCase() === explicitRepo.toLowerCase())) return {};
     const number = command.match(/^\s*gh\s+pr\s+merge\s+([1-9]\d*)(?:\s|$)/u)?.[1];
-    const args = ['pr', 'view', ...(number ? [number] : []), '--repo', name, '--json', 'baseRefName,files'];
+    const args = ['pr', 'view', ...(number ? [number] : []), '--repo', repository, '--json', 'baseRefName,files'];
     const pr = JSON.parse(exec('gh', args, repo.root));
-    if (pr.baseRefName === targetBranch && pr.files.some(file => productPath.test(file.path))) {
-      return denied('当前需求合入前请使用 XXIE 关卡的 merge-pr 入口。');
+    if (pr.baseRefName === targetBranch && pr.files.some(file => artifactPath.test(file.path))) {
+      return denied('当前原型先运行 XXIE 的 review-pr，再使用托管端已配置的验证流程合入。');
     }
   } catch {
     return denied('无法核实该合入请求的目标和范围，请使用可核验的关卡入口。');

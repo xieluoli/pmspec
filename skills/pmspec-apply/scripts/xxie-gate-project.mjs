@@ -1,6 +1,6 @@
 import { createPublicKey, randomBytes } from 'node:crypto';
 import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest, git, gitRemote, jsonDigest, regularBytes, relativePath, safePath, safeReviewText } from './xxie-gate-context.mjs';
 
@@ -12,6 +12,7 @@ const maxPolicy = 65_536;
 const namePattern = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]{0,127}$/u;
 const readJSON = path => JSON.parse(regularBytes(path, maxPolicy));
 const activation = repo => join(repo.state, 'enforced.json');
+const activationRequired = repo => join(repo.state, 'activation-required');
 export const privateEntrypoint = repo => join(repo.state, 'engine', gateFile);
 
 function assertDirectory(path, privateMode = false) {
@@ -50,7 +51,7 @@ function normalized(repo, userConfig, rules) {
   if (typeof targetBranch !== 'string' || !/^[\w.-]+(?:\/[\w.-]+)*$/u.test(targetBranch)) throw new Error('目标分支配置无效。');
   git(repo.root, 'check-ref-format', 'refs/heads/' + targetBranch);
   if (!['preflight', 'github'].includes(adapter) || (adapter === 'github' && !/^github\.com\/[\w.-]+\/[\w.-]+$/u.test(repository))) {
-    throw new Error('实际合入仅支持显式配置的 GitHub 适配器，自建 SCM 使用预检。');
+    throw new Error('按 PR 编号读取仅支持显式配置的 github.com 适配器，自建 SCM 使用预检。');
   }
   if (reviewModel !== null && (typeof reviewModel !== 'string' || !/^[\w.-]{1,96}$/u.test(reviewModel))) {
     throw new Error('reviewModel 须为项目批准的 Codex 模型名，或 null 以使用隔离实例的默认模型。');
@@ -126,6 +127,9 @@ export function managedProject(repo) {
   if (!state) return null;
   assertDirectory(repo.state, true);
   if (activeStamp(repo)) return preparedProject(repo);
+  if (lstatSync(activationRequired(repo), { throwIfNoEntry: false })) {
+    throw new Error('XXIE 启用标记缺失，请由维护者恢复或显式停用。');
+  }
 
   // A preview installation with an explicit opt-in needs a verified migration.
   let legacy;
@@ -189,15 +193,45 @@ export function prepareProject(repo, policy, rulesPath) {
   });
 }
 
+function installedEntrypoints(repo) {
+  const common = dirname(repo.state);
+  for (const directory of [common, join(common, 'pmspec')]) {
+    if (lstatSync(join(directory, '.pmspec-update-codex.lock'), { throwIfNoEntry: false })) {
+      throw new Error('项目正在升级，请完成或恢复更新后再启用。');
+    }
+  }
+  const path = join(common, 'pmspec-xxie-entry.mjs');
+  const launcher = lstatSync(path, { throwIfNoEntry: false });
+  if (!launcher?.isFile() || launcher.mode & 0o022) {
+    throw new Error('启用前须从可信套件安装 Git 私有 XXIE 入口。');
+  }
+  const stageFiles = [
+    ['pmspec-apply/SKILL.md', 'apply'],
+    ['pmspec-apply-artifacts/SKILL.md', 'apply'],
+    ['pmspec-apply/references/delivery.md', 'review-pr'],
+  ];
+  const stageFingerprints = stageFiles.map(([relative, command]) => {
+    const file = safePath(repo.root, '.agents/skills/' + relative);
+    const bytes = regularBytes(file, maxPolicy);
+    if (!bytes.toString('utf8').includes('node "<XXIE 项目入口>" ' + command + ' ')) {
+      throw new Error('启用前须从可信套件安装完整的 XXIE 阶段入口。');
+    }
+    return digest(bytes);
+  });
+  return jsonDigest([digest(regularBytes(path, maxPolicy)), ...stageFingerprints]);
+}
+
 export function enableProject(repo, check) {
   return withSetupLock(repo, () => {
     const current = preparedProject(repo);
+    const installed = installedEntrypoints(repo);
     if (current.enforced) return { result: 'enabled', changed: false };
     check(current.config);
     const latest = preparedProject(repo);
-    if (latest.fingerprint !== current.fingerprint || latest.engine !== current.engine) {
+    if (latest.fingerprint !== current.fingerprint || latest.engine !== current.engine || installedEntrypoints(repo) !== installed) {
       throw new Error('能力验证期间可信配置或执行文件发生变化。');
     }
+    atomicWrite(repo, 'activation-required', '1\n');
     atomicWrite(repo, 'enforced.json', JSON.stringify({ schema: 1, policy: current.fingerprint, engine: current.engine }));
     return { result: 'enabled', changed: true };
   });
@@ -206,8 +240,11 @@ export function enableProject(repo, check) {
 export function disableProject(repo) {
   if (!repo || !lstatSync(repo.state, { throwIfNoEntry: false })) return { result: 'unmanaged', changed: false };
   return withSetupLock(repo, () => {
-    const changed = Boolean(lstatSync(activation(repo), { throwIfNoEntry: false }));
+    const changed = Boolean(lstatSync(activation(repo), { throwIfNoEntry: false }) ||
+      lstatSync(activationRequired(repo), { throwIfNoEntry: false }));
+    if (!changed) managedProject(repo);
     rmSync(activation(repo), { force: true });
+    rmSync(activationRequired(repo), { force: true });
     return { result: 'unmanaged', changed };
   });
 }

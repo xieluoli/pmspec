@@ -66,6 +66,10 @@ try {
     await write(join(directory, 'skills', toFile), '新版文件\n');
     await write(join(directory, 'skills', toDirectory, 'next.md'), '新版目录内容\n');
   });
+  const oldPreview = await snapshot('old-preview', async directory => {
+    const delivery = join(directory, 'skills/pmspec-apply/references/delivery.md');
+    await write(delivery, (await readFile(delivery, 'utf8')).replace(' review-pr ', ' merge-pr '));
+  });
   // The local checkout is a transfer source. Its uncommitted files are not published.
   await write(join(next.directory, 'skills', skill), '# 本地草稿\n');
   const newScript = join(root, scriptRelative);
@@ -96,7 +100,6 @@ try {
       await write(projectHooks, '{"hooks":{"SessionStart":[]}}\n');
       await write(projectConfig, '[features]\nhooks = false\n');
       await write(optOut, '{"repository":"github.com/example/fixture","enabled":false}\n');
-      await write(enabledChoice, '{"fixture":"existing activation bytes"}\n');
     }
     const planned = update(newScript, workspace, host, previous, '--check');
     assert.equal(planned.status, 0, planned.stderr);
@@ -113,7 +116,10 @@ try {
     assert.equal(installed.report.xxieGateProbe, undefined);
     assert.equal(installed.report.xxieEntrypoint, undefined);
     assert.equal(initialManifest.files[`${skillRoot}/${skill}`], createHash('sha256').update(text).digest('hex'));
-    if (host === 'codex') await write(customXXIE, customRole);
+    if (host === 'codex') {
+      await write(customXXIE, customRole);
+      await write(enabledChoice, '{"fixture":"existing activation bytes"}\n');
+    }
 
     await write(installedSkill, '# 项目局部定制\n');
     const blocked = update(installedScript, workspace, host, next);
@@ -185,6 +191,31 @@ try {
     assert.deepEqual(repeated.report.differences, []);
     assert.equal(repeated.report.manifestChanged, false);
 
+    if (host === 'codex') {
+      const receipt = await readFile(manifest);
+      const delivery = join(workspace, skillRoot, 'pmspec-apply/references/delivery.md');
+      const entryDocs = await readFile(delivery);
+      for (const extra of [['--check'], []]) {
+        const blocked = update(installedScript, workspace, host, previous, ...extra);
+        assert.equal(blocked.status, 1);
+        assert.match(blocked.stderr, /已选择启用 XXIE.*完整阶段入口/u);
+        assert.deepEqual(await readFile(manifest), receipt);
+        assert.deepEqual(await readFile(delivery), entryDocs);
+        assert.equal(await readFile(installedSkill, 'utf8'), changed);
+      }
+      const previewDowngrade = update(installedScript, workspace, host, oldPreview);
+      assert.equal(previewDowngrade.status, 1);
+      assert.match(previewDowngrade.stderr, /完整阶段入口/u);
+      assert.deepEqual(await readFile(manifest), receipt);
+      assert.deepEqual(await readFile(delivery), entryDocs);
+      await unlink(enabledChoice);
+      await write(optOut, '{"enabled":true}\n');
+      const legacyOptIn = update(installedScript, workspace, host, previous);
+      assert.equal(legacyOptIn.status, 1);
+      assert.match(legacyOptIn.stderr, /完整阶段入口/u);
+      assert.deepEqual(await readFile(manifest), receipt);
+      await write(optOut, '{"enabled":false}\n');
+    }
     const rolledBack = update(installedScript, workspace, host, previous, '--revision', previous.revision);
     assert.equal(rolledBack.status, 0, rolledBack.stderr);
     assert.equal(await readFile(installedSkill, 'utf8'), text);
