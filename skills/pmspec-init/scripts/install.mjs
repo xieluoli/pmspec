@@ -5,8 +5,9 @@ import { constants } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  acquireInstallLock, blockedDirectory, collectSkills, findAgentNameConflicts, journalRelative, manifestRelative,
-  packageRoots, parseManifest, skillNames, statIfPresent,
+  acquireInstallLock, blockedDirectory, codexEntrypointJournalName, codexEntrypointPackage, codexGateDelivery, codexGateProbe, collectSkills,
+  findAgentNameConflicts, journalRelative, manifestRelative, packageRoots, parseManifest, planCodexEntrypoint,
+  publishCodexEntrypoint, skillNames, statIfPresent, xxieGitDirectory,
 } from './inventory.mjs';
 
 const argumentsList = process.argv.slice(2);
@@ -26,11 +27,16 @@ if (!['claude', 'codex'].includes(options.host) || !options.workspace) {
 const workspace = resolve(options.workspace);
 const skillsRoot = fileURLToPath(new URL('../../', import.meta.url));
 const roots = packageRoots(skillsRoot, options.host);
-await collectSkills(skillsRoot, options.host);
+const packageFiles = await collectSkills(skillsRoot, options.host);
 const workspaceBlocker = await blockedDirectory(workspace);
 if (workspaceBlocker) throw new Error(`${workspaceBlocker.reason}：${workspaceBlocker.path}`);
 await lstat(workspace); // Both modes require an existing workspace.
 const manifestPath = join(workspace, manifestRelative(options.host));
+const delivery = packageFiles.get(codexGateDelivery);
+const probe = codexGateProbe(packageFiles, delivery && await readFile(delivery, 'utf8'));
+const launcher = probe && packageFiles.get(codexEntrypointPackage);
+const launcherBytes = launcher && await readFile(launcher);
+const common = launcherBytes && xxieGitDirectory(workspace);
 
 function sourceRevision() {
   const sourceRoot = dirname(skillsRoot);
@@ -122,13 +128,20 @@ async function planInstallation() {
       }
     }
   }
+  if (common) {
+    const journal = join(common, codexEntrypointJournalName);
+    if (await statIfPresent(journal)) conflictReasons.set(journal, '存在未完成的 Git 私有升级事务，请执行 pmspec-update 恢复');
+  }
+  const entrypoint = await planCodexEntrypoint(workspace, launcherBytes, { common });
+  if (entrypoint?.conflict) conflictReasons.set(entrypoint.path, entrypoint.conflict);
   const conflicts = [...conflictReasons].map(([path, reason]) => ({ path: relative(workspace, path), reason }));
   const missing = [...missingDirectories, ...copies.map(copy => copy.target), ...(manifestMissing ? [manifestPath] : [])]
     .map(path => relative(workspace, path)).sort();
+  if (entrypoint?.missing) missing.push(entrypoint.path);
   const blocked = conflicts.length > 0 || extra.length > 0;
   return {
-    copies, sourceHashes, missingDirectories, manifestMissing, missing, conflicts, extra, blocked,
-    newFiles: copies.length + Number(manifestMissing),
+    copies, sourceHashes, missingDirectories, manifestMissing, missing, conflicts, extra, blocked, entrypoint,
+    newFiles: copies.length + Number(manifestMissing) + Number(Boolean(entrypoint?.missing)),
   };
 }
 
@@ -145,11 +158,11 @@ async function publishFile(target, bytes, mode) {
   }
 }
 
-async function install({ copies, sourceHashes, missingDirectories, manifestMissing, missing }) {
+async function install({ copies, sourceHashes, missingDirectories, manifestMissing, missing, entrypoint }) {
   // Check the closest existing parent of every planned addition before writing.
   const parents = new Set();
   for (const path of missing) {
-    let parent = dirname(join(workspace, path));
+    let parent = dirname(resolve(workspace, path));
     while (!(await statIfPresent(parent))) parent = dirname(parent);
     parents.add(parent);
   }
@@ -162,11 +175,12 @@ async function install({ copies, sourceHashes, missingDirectories, manifestMissi
   } : null;
   for (const directory of missingDirectories) await mkdir(directory, { recursive: true });
   for (const { target, bytes, mode } of copies) await publishFile(target, bytes, mode);
+  await publishCodexEntrypoint(entrypoint);
   if (manifest) await publishFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 0o644);
 }
 let plan = await planInstallation();
 if (!options.check && !plan.blocked && plan.newFiles) {
-  const release = await acquireInstallLock(workspace, options.host);
+  const release = await acquireInstallLock(workspace, options.host, common);
   try {
     plan = await planInstallation();
     if (!plan.blocked && plan.newFiles) await install(plan);
@@ -187,6 +201,8 @@ console.info(JSON.stringify({
   manifest: manifestPath,
   newFiles,
   differences: { missing, conflicts, extra: extra.sort() },
+  xxieEntrypoint: plan.entrypoint?.path,
+  xxieGateProbe: probe,
   runtimeDiscovery: '未验证；需宿主技能发现与独立 Agent 冒烟',
 }, null, 2));
 if (blocked) {

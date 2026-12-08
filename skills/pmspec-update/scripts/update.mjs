@@ -3,7 +3,9 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  acquireInstallLock, collectPackage, findAgentNameConflicts, inspectInstallLock, isManagedTarget, manifestRelative, parseManifest,
+  acquireInstallLock, codexEntrypointPackage, codexGateDelivery, codexGateProbe, collectPackage, findAgentNameConflicts,
+  gateOptIn, inspectInstallLock,
+  isManagedTarget, manifestRelative, parseManifest, planCodexEntrypoint, xxieEntrypointName, xxieGitDirectory,
 } from '../../pmspec-init/scripts/inventory.mjs';
 import { hash, planFiles } from './plan.mjs';
 import { applyJournaled, equalState, hasJournal, inspectTarget, recoverJournal } from './transaction.mjs';
@@ -77,7 +79,7 @@ function legacySubset(incoming, accepted) {
   return selected;
 }
 
-async function reconcile(workspace, options, temp) {
+async function reconcile(workspace, options, temp, common) {
   const { host } = options;
   const manifestPath = manifestRelative(host);
   const manifest = await inspectTarget(workspace, manifestPath);
@@ -93,6 +95,10 @@ async function reconcile(workspace, options, temp) {
   const acceptedLegacy = options.source && current.legacyBaseline?.revision === revision ? current.legacyBaseline : null;
   let incoming = await readPackage(snapshot, host, { legacy: Boolean(options.source), strictLegacy: !acceptedLegacy });
   if (acceptedLegacy) incoming = legacySubset(incoming, acceptedLegacy);
+  const probe = codexGateProbe(incoming, incoming.get(codexGateDelivery)?.bytes.toString('utf8'));
+  if (!probe && gateOptIn(common)) {
+    throw new Error('已启用或预览版已选择启用 XXIE。请使用包含完整阶段入口的套件。');
+  }
 
   let baselineRevision;
   const tracked = new Map(Object.entries(current.files ?? {}));
@@ -101,8 +107,17 @@ async function reconcile(workspace, options, temp) {
     baselineRevision = checkout(await localSource(options.baseline), previous, hooksPath);
     for (const [path, record] of await readPackage(previous, host, { legacy: true })) tracked.set(path, hash(record.bytes));
   }
-  const { installed, conflicts, entries, differences } = await planFiles(workspace, tracked, incoming, Boolean(manifest));
+  const { installed, preserved, conflicts, entries, differences } = await planFiles(workspace, tracked, incoming, Boolean(manifest));
   conflicts.push(...await findAgentNameConflicts(workspace, host, incoming.keys()));
+  const entrypoint = await planCodexEntrypoint(workspace, probe ? incoming.get(codexEntrypointPackage)?.bytes : undefined, {
+    common, previousDigest: tracked.get(codexEntrypointPackage),
+  });
+  if (entrypoint?.conflict) conflicts.push({ path: entrypoint.path, reason: entrypoint.conflict });
+  if (entrypoint?.bytes) {
+    const { before, bytes } = entrypoint;
+    differences.push({ path: entrypoint.path, change: before ? 'update' : 'add' });
+    entries.push({ path: xxieEntrypointName, before, after: { kind: 'file', bytes, mode: before?.mode ?? 0o600 } });
+  }
   const files = Object.fromEntries([...incoming.keys()].sort().map(path => [path, hash(incoming.get(path).bytes)]));
   const legacyBaseline = current.legacyBaseline ?? (baselineRevision ? {
     revision: baselineRevision,
@@ -115,29 +130,31 @@ async function reconcile(workspace, options, temp) {
     mode: manifest?.mode ?? (0o666 & ~process.umask()),
   };
   const manifestChanged = !equalState(manifest, nextManifest);
-  if (options.check) await checkMaintenanceState(workspace, host);
+  if (options.check) await checkMaintenanceState(workspace, host, common);
   if (!options.check && !conflicts.length) {
     if (manifestChanged) entries.push({ path: manifestPath, before: manifest, after: nextManifest });
-    await applyJournaled(workspace, host, entries);
+    await applyJournaled(workspace, host, entries, common);
   }
   console.info(JSON.stringify({
     host, workspace, check: Boolean(options.check), previousRevision: current.revision ?? baselineRevision ?? null, revision,
     applied: !options.check && !conflicts.length,
-    differences, manifestChanged, conflicts,
+    differences, manifestChanged, conflicts, preserved, xxieEntrypoint: entrypoint?.path, xxieGateProbe: probe,
   }, null, 2));
   if (conflicts.length) process.exitCode = 1;
 }
 
-async function checkMaintenanceState(workspace, host) {
-  const lock = await inspectInstallLock(workspace, host);
-  if (lock.status === 'active' || lock.status === 'unknown') throw new Error(`已有升级锁，暂不能预检：${lock.path}`);
-  if (await hasJournal(workspace, host)) throw new Error('发现未处理的升级记录。先运行 --recover 恢复，预检没有写入项目。');
+async function checkMaintenanceState(workspace, host, common) {
+  for (const directory of new Set([workspace, ...(common ? [common] : [])])) {
+    const lock = await inspectInstallLock(directory, host);
+    if (lock.status === 'active' || lock.status === 'unknown') throw new Error(`已有升级锁，暂不能预检：${lock.path}`);
+  }
+  if (await hasJournal(workspace, host, common)) throw new Error('发现未处理的升级记录。先运行 --recover 恢复，预检没有写入项目。');
 }
 
-async function runUpdate(workspace, options) {
+async function runUpdate(workspace, options, common) {
   const temp = await mkdtemp(join(await realpath(tmpdir()), 'pmspec-update-'));
   try {
-    await reconcile(workspace, options, temp);
+    await reconcile(workspace, options, temp, common);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
@@ -147,16 +164,17 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   const workspace = await realpath(options.workspace);
   if (!(await lstat(workspace)).isDirectory()) throw new Error('目标必须是现有目录。');
+  const common = options.host === 'codex' ? xxieGitDirectory(workspace) : null;
   if (options.check) {
-    await checkMaintenanceState(workspace, options.host);
-    await runUpdate(workspace, options);
+    await checkMaintenanceState(workspace, options.host, common);
+    await runUpdate(workspace, options, common);
     return;
   }
-  const release = await acquireInstallLock(workspace, options.host);
+  const release = await acquireInstallLock(workspace, options.host, common);
   try {
-    const recovered = await recoverJournal(workspace, options.host);
+    const recovered = await recoverJournal(workspace, options.host, common);
     if (options.recover) console.info(JSON.stringify({ host: options.host, workspace, recovered }));
-    else await runUpdate(workspace, options);
+    else await runUpdate(workspace, options, common);
   } finally {
     await release();
   }

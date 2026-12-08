@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(apply_patch|Bash|exec_command|shell_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "xxie_state=\"$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie\"; if [ -f \"$xxie_state/engine/xxie-gate-hook.mjs\" ]; then node \"$xxie_state/engine/xxie-gate-hook.mjs\"; fi",
+            "timeout": 32,
+            "statusMessage": "Checking PMSpec XXIE entry"
+          }
+        ]
+      }
+    ]
+  }
+}

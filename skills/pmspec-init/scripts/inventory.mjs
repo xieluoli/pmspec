@@ -1,7 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { lstat, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { link, lstat, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join, posix, relative, resolve } from 'node:path';
+import { gateOptIn, xxieEntrypointName, xxieGitDirectory } from '../../pmspec-apply/runtime/xxie-entry.mjs';
+export { gateOptIn, xxieEntrypointName, xxieGitDirectory };
 
 const legacySkills = ['pmspec-init', 'pmspec-explore', 'pmspec-propose', 'pmspec-apply-artifacts', 'pmspec-apply', 'pmspec-review'];
 
@@ -15,6 +17,61 @@ export function manifestRelative(host) {
 
 export function journalRelative(host) {
   return `pmspec/.pmspec-update-${host}.journal`;
+}
+
+export const codexGateDelivery = '.agents/skills/pmspec-apply/references/delivery.md';
+
+export function codexGateProbe(files, delivery) {
+  const apply = '.agents/skills/pmspec-apply/';
+  const filesRequired = [
+    codexEntrypointPackage, codexGateDelivery, '.codex/agents/xxie.toml', '.agents/skills/pmspec-apply-artifacts/SKILL.md',
+    ...['SKILL.md', 'scripts/xxie-gate.mjs', 'scripts/xxie-gate-context.mjs',
+      'scripts/xxie-gate-project.mjs', 'scripts/xxie-gate-evidence.mjs', 'scripts/xxie-gate-reviewer.mjs',
+      'scripts/xxie-gate-github.mjs', 'scripts/xxie-gate-hook.mjs'].map(path => apply + path),
+  ];
+  // The preview package's direct merge command does not meet the installed gate contract.
+  if (filesRequired.every(path => files.has(path)) && delivery?.includes('node "<XXIE 项目入口>" review-pr ')) {
+    return 'node "$(git rev-parse --path-format=absolute --git-common-dir)/pmspec-xxie/engine/xxie-gate.mjs" probe --workspace .';
+  }
+}
+
+export const codexEntrypointPackage = '.agents/skills/pmspec-apply/runtime/xxie-entry.mjs';
+export const codexEntrypointJournalName = '.pmspec-update-codex-xxie.journal';
+
+export async function planCodexEntrypoint(workspace, bytes, { common, previousDigest } = {}) {
+  if (!bytes) return null;
+  if (!common) return { path: join(workspace, codexEntrypointPackage) };
+  const path = join(common, xxieEntrypointName);
+  const existing = await statIfPresent(path);
+  if (!existing) return { path, bytes, before: null, missing: true };
+  if (existing.isFile() && !(existing.mode & 0o022)) {
+    const current = await readFile(path);
+    if (current.equals(bytes)) return { path };
+    if (previousDigest && createHash('sha256').update(current).digest('hex') === previousDigest) {
+      return { path, bytes, before: { kind: 'file', mode: existing.mode & 0o777, bytes: current } };
+    }
+  }
+  return { path, conflict: '已有 Git 私有 XXIE 入口与可信套件不同，请核对后迁移。' };
+}
+
+export async function publishCodexEntrypoint(entrypoint) {
+  if (!entrypoint?.missing) return;
+  const { path, bytes } = entrypoint;
+  const staging = await mkdtemp(join(dirname(path), '.pmspec-xxie-entry-'));
+  try {
+    const temporary = join(staging, 'entry.mjs');
+    await writeFile(temporary, bytes, { mode: 0o600 });
+    try {
+      await link(temporary, path);
+    } catch (error) {
+      // A second worktree can install the same launcher in the shared Git directory.
+      const current = error.code === 'EEXIST' && await statIfPresent(path);
+      if (!current?.isFile() || current.size !== bytes.length || current.mode & 0o022 ||
+          !(await readFile(path)).equals(bytes)) throw error;
+    }
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
 }
 
 export function isManagedTarget(path, host) {
@@ -102,7 +159,22 @@ export async function inspectInstallLock(workspace, host) {
     states.find(({ status }) => status === 'stale') ?? states[0];
 }
 
-export async function acquireInstallLock(workspace, host) {
+export async function acquireInstallLock(workspace, host, common) {
+  const release = await acquireWorkspaceLock(workspace, host);
+  if (!common || common === workspace) return release;
+  try {
+    const releaseCommon = await acquireWorkspaceLock(common, host);
+    return async () => {
+      try { await releaseCommon(); }
+      finally { await release(); }
+    };
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+
+async function acquireWorkspaceLock(workspace, host) {
   const owner = { schema: 1, machine: hostname(), pid: process.pid, token: randomUUID() };
   let state;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -404,6 +476,17 @@ async function validateSources(skillsRoot, legacy) {
       if ((script.includes("'./" + helper + "'") || script.includes('"./' + helper + '"')) &&
           !(await statIfPresent(join(directory, helper)))?.isFile()) {
         invalidSources.push('pmspec-update/scripts/' + helper);
+      }
+    }
+    const gateDirectory = join(skillsRoot, 'pmspec-apply/scripts');
+    const gate = join(gateDirectory, 'xxie-gate.mjs');
+    if ((await statIfPresent(gate))?.isFile()) {
+      const contents = await readFile(gate, 'utf8');
+      for (const helper of ['context', 'evidence', 'reviewer', 'project', 'github']) {
+        const name = `xxie-gate-${helper}.mjs`;
+        if (contents.includes(`./${name}`) && !(await statIfPresent(join(gateDirectory, name)))?.isFile()) {
+          invalidSources.push('pmspec-apply/scripts/' + name);
+        }
       }
     }
   }

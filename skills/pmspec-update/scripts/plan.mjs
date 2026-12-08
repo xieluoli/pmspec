@@ -21,6 +21,7 @@ export async function planFiles(workspace, tracked, incoming, hasManifest) {
   const writes = new Map();
   const installed = new Map();
   const replacements = [];
+  const preserved = [];
   for (const path of paths) {
     try {
       const actual = await inspectTarget(workspace, path);
@@ -38,6 +39,10 @@ export async function planFiles(workspace, tracked, incoming, hasManifest) {
         continue;
       }
       if (before && after && before.bytes.equals(after.bytes)) continue;
+      if (path === '.codex/agents/xxie.toml' && before && after && hash(after.bytes) === tracked.get(path)) {
+        preserved.push(path);
+        continue;
+      }
       if (before && localHash !== tracked.get(path)) {
         addConflict(path, '当前文件与上次安装或可信旧版字节不同，需保留项目改动。');
       } else if (after) {
@@ -104,6 +109,7 @@ export async function planFiles(workspace, tracked, incoming, hasManifest) {
   const depthOrder = (a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path);
   return {
     installed,
+    preserved,
     conflicts,
     entries: [
       ...removals.values(),

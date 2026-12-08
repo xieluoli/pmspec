@@ -9,6 +9,16 @@ disable-model-invocation: true
 
 Claude Code 使用 `/pmspec-apply-artifacts 需求名`，Codex 使用 `$pmspec-apply-artifacts 需求名`。从 `$ARGUMENTS` 或自然语言读取需求名。阶段由用户选择；明确指定经典排版时用 [pmspec-apply](../pmspec-apply/SKILL.md)。
 
+## 原型开工关
+
+Codex 在设计、分派或生成首稿前，从需求仓根目录调用 [XXIE 项目入口](../pmspec-apply/references/xxie-gates.md#阶段入口)。
+
+```sh
+node "<XXIE 项目入口>" apply "<需求名>" --workspace .
+```
+
+收到 `eligible` 后开始。本阶段先生成暂存稿，再用同一入口的 `write` 写入 `prototypes/`。同一批准范围的小改可复用开工证据。`unmanaged` 沿用人工批准流程，其余报错则暂停并报告原因。
+
 ## 先走一遍用户流程
 
 从第一稿起按[最终用户看到的页面](../pmspec-apply/references/annotations.md)绘制。产品画布使用正式界面文案，本次立项的功能规则写在对应组件的旁注。

@@ -3,7 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { chmod, link, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
-  blockedDirectory, findAgentNameConflicts, isManagedTarget, journalRelative, manifestRelative, statIfPresent,
+  blockedDirectory, codexEntrypointJournalName, findAgentNameConflicts, isManagedTarget, journalRelative,
+  manifestRelative, statIfPresent, xxieEntrypointName,
 } from '../../pmspec-init/scripts/inventory.mjs';
 
 export async function inspectTarget(workspace, path) {
@@ -35,13 +36,26 @@ export function equalState(left, right) {
   return left.kind === 'directory' || (left.kind === 'file' && left.bytes.equals(right.bytes));
 }
 
-export async function hasJournal(workspace, host) {
-  const path = join(workspace, journalRelative(host));
+async function journalExists(path) {
   const blocked = await blockedDirectory(dirname(path));
   if (blocked) throw new Error(`不能检查升级记录：${blocked.path}`);
   const stat = await statIfPresent(path);
   if (stat && !stat.isDirectory()) throw new Error(`升级记录不是普通目录：${path}`);
   return Boolean(stat);
+}
+
+async function pendingJournal(workspace, host, common) {
+  const local = join(workspace, journalRelative(host));
+  const shared = host === 'codex' && common ? join(common, codexEntrypointJournalName) : null;
+  if (shared && await journalExists(shared)) {
+    if (await journalExists(local)) throw new Error('同时发现工作区与 Git 私有升级记录，请保留现场。');
+    return { path: shared, common };
+  }
+  return await journalExists(local) ? { path: local } : null;
+}
+
+export async function hasJournal(workspace, host, common) {
+  return Boolean(await pendingJournal(workspace, host, common));
 }
 
 function serialize(state) {
@@ -75,8 +89,11 @@ async function saveProgress(journal, progress) {
   await rename(temporary, join(journal, 'progress.json'));
 }
 
-async function prepareJournal(workspace, host, entries) {
-  const path = join(workspace, journalRelative(host));
+async function prepareJournal(workspace, host, entries, common) {
+  const shared = entries.some(entry => entry.path === xxieEntrypointName);
+  if (shared && (host !== 'codex' || !common)) throw new Error('Git 私有入口缺少可信事务目录。');
+  // A worktree-authored journal must never authorize a write to the Git-private launcher.
+  const path = shared ? join(common, codexEntrypointJournalName) : join(workspace, journalRelative(host));
   const parent = dirname(path);
   const blocked = await blockedDirectory(parent);
   if (blocked) throw new Error(`无法记录升级事务：${blocked.path}`);
@@ -85,11 +102,13 @@ async function prepareJournal(workspace, host, entries) {
   try {
     const token = randomUUID();
     const record = entries.map(({ path, before, after }) => ({ path, before: serialize(before), after: serialize(after) }));
-    await writeFile(join(staging, 'plan.json'), JSON.stringify({ schema: 1, host, token, entries: record }));
+    await writeFile(join(staging, 'plan.json'), JSON.stringify({
+      schema: 1, host, token, entries: record, ...(shared && { workspace }),
+    }));
     await writeFile(join(staging, 'progress.json'), JSON.stringify({ phase: 'forward', applied: 0 }));
     if (await statIfPresent(path)) throw new Error('已有升级记录，请先恢复。');
     await rename(staging, path);
-    return { path, token, entries };
+    return { path, token, entries, ...(shared && { common }) };
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
@@ -101,21 +120,26 @@ async function discardJournal(path) {
   await rm(staging, { recursive: true, force: true });
 }
 
-async function readJournal(workspace, host) {
-  const path = join(workspace, journalRelative(host));
+async function readJournal(workspace, host, { path, common }) {
   const record = await readRecord(join(path, 'plan.json'));
   if (record.schema !== 1 || record.host !== host || !/^[a-f0-9-]{36}$/u.test(record.token) || !Array.isArray(record.entries)) {
     throw new Error('升级记录无效，请保留现场以便核对');
   }
+  if (common && record.workspace !== workspace) throw new Error('Git 私有升级由另一工作树发起，请在原工作树恢复。');
   const entries = record.entries.map(entry => ({
     path: entry.path, before: deserialize(entry.before), after: deserialize(entry.after),
   }));
   const manifest = manifestRelative(host);
   const files = entries.filter(({ before, after }) => before?.kind === 'file' || after?.kind === 'file');
-  if (files.some(({ path }) => typeof path !== 'string' || (!isManagedTarget(path, host) && path !== manifest))) {
+  if (files.some(({ path }) => typeof path !== 'string' ||
+      (!isManagedTarget(path, host) && path !== manifest && !(common && path === xxieEntrypointName)))) {
     throw new Error('升级记录含非套件文件');
   }
   for (const entry of entries) {
+    if (entry.path === xxieEntrypointName && (!common || entry.after?.kind !== 'file' ||
+        (entry.before && entry.before.kind !== 'file') || ((entry.before?.mode ?? 0) | entry.after.mode) & 0o022)) {
+      throw new Error('Git 私有入口升级记录无效。');
+    }
     const directory = entry.before?.kind === 'directory' || entry.after?.kind === 'directory';
     if (entry.before && entry.after && (directory || entry.before.kind !== entry.after.kind)) throw new Error('升级记录混合文件与目录操作');
     if (directory && !files.some(({ path }) => path.startsWith(`${entry.path}/`))) throw new Error('升级记录含非套件目录');
@@ -125,12 +149,15 @@ async function readJournal(workspace, host) {
   if (!['forward', 'rollback'].includes(progress.phase) || !Number.isInteger(progress.applied) || progress.applied < 0 || progress.applied > entries.length) {
     throw new Error('升级进度记录无效');
   }
-  return { path, token: record.token, entries, progress };
+  return { path, token: record.token, entries, progress, common };
 }
+
+const entryRoot = (workspace, journal, path) => path === xxieEntrypointName ? journal.common : workspace;
+const inspectEntry = (workspace, journal, path) => inspectTarget(entryRoot(workspace, journal, path), path);
 
 function stagePath(workspace, journal, index) {
   const entry = journal.entries[index];
-  return join(dirname(join(workspace, entry.path)), `.pmspec-write-${journal.token}-${index}`);
+  return join(dirname(join(entryRoot(workspace, journal, entry.path), entry.path)), `.pmspec-write-${journal.token}-${index}`);
 }
 
 async function clearStage(path) {
@@ -144,8 +171,8 @@ async function clearStage(path) {
 
 async function transition(workspace, journal, index, before, after) {
   const { path } = journal.entries[index];
-  const destination = join(workspace, path);
-  if (!equalState(await inspectTarget(workspace, path), before)) throw new Error(`项目路径发生变化：${path}`);
+  const destination = join(entryRoot(workspace, journal, path), path);
+  if (!equalState(await inspectEntry(workspace, journal, path), before)) throw new Error(`项目路径发生变化：${path}`);
   if (!after) {
     if (before.kind === 'directory') await rmdir(destination);
     else await unlink(destination);
@@ -161,7 +188,7 @@ async function transition(workspace, journal, index, before, after) {
     const staging = stagePath(workspace, journal, index);
     await writeFile(staging, after.bytes, { mode: 0o600, flag: 'wx' });
     await chmod(staging, after.mode);
-    if (!equalState(await inspectTarget(workspace, path), before)) throw new Error(`项目路径发生变化：${path}`);
+    if (!equalState(await inspectEntry(workspace, journal, path), before)) throw new Error(`项目路径发生变化：${path}`);
     if (before) await rename(staging, destination);
     else {
       await link(staging, destination);
@@ -170,9 +197,10 @@ async function transition(workspace, journal, index, before, after) {
   }
 }
 
-export async function recoverJournal(workspace, host) {
-  if (!(await hasJournal(workspace, host))) return false;
-  const journal = await readJournal(workspace, host);
+export async function recoverJournal(workspace, host, common) {
+  const location = await pendingJournal(workspace, host, common);
+  if (!location) return false;
+  const journal = await readJournal(workspace, host, location);
   const progress = journal.progress;
   if (progress.phase === 'forward') {
     if (progress.applied === journal.entries.length) {
@@ -181,7 +209,7 @@ export async function recoverJournal(workspace, host) {
     }
     const index = progress.applied;
     const { path, before, after } = journal.entries[index];
-    const current = await inspectTarget(workspace, path);
+    const current = await inspectEntry(workspace, journal, path);
     if (equalState(current, after)) progress.applied++;
     else if (!equalState(current, before)) throw new Error(`中断后项目路径发生变化，已保留现场：${path}`);
     await clearStage(stagePath(workspace, journal, index));
@@ -191,7 +219,7 @@ export async function recoverJournal(workspace, host) {
   while (progress.applied) {
     const index = progress.applied - 1;
     const { path, before, after } = journal.entries[index];
-    const current = await inspectTarget(workspace, path);
+    const current = await inspectEntry(workspace, journal, path);
     if (!equalState(current, before)) {
       if (!equalState(current, after)) throw new Error(`中断后项目路径发生变化，已保留现场：${path}`);
       if (before?.kind === 'file' && path.split('/')[1] === 'agents') {
@@ -209,9 +237,9 @@ export async function recoverJournal(workspace, host) {
   return true;
 }
 
-export async function applyJournaled(workspace, host, entries) {
+export async function applyJournaled(workspace, host, entries, common) {
   if (!entries.length) return;
-  const journal = await prepareJournal(workspace, host, entries);
+  const journal = await prepareJournal(workspace, host, entries, common);
   try {
     for (const [index, { before, after }] of entries.entries()) {
       await transition(workspace, journal, index, before, after);
@@ -219,7 +247,7 @@ export async function applyJournaled(workspace, host, entries) {
     }
   } catch (error) {
     try {
-      await recoverJournal(workspace, host);
+      await recoverJournal(workspace, host, common);
     } catch (recoverError) {
       throw new Error(`${error.message}\n未完成更新恢复：${recoverError.message}`);
     }

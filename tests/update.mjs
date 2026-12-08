@@ -57,12 +57,18 @@ try {
     await write(join(directory, 'skills', obsolete), '# 旧版示例\n');
     await write(join(directory, 'skills', toDirectory), '原始文件\n');
     await write(join(directory, 'skills', toFile, 'subdirectory', 'previous.md'), '原始目录内容\n');
+    await rm(join(directory, 'skills/pmspec-apply/scripts/xxie-gate.mjs'));
+    await rm(join(directory, 'skills/pmspec-apply/scripts/xxie-gate-reviewer.mjs'));
   });
   const next = await snapshot('next', async directory => {
     await write(join(directory, 'skills', skill), changed);
     await write(join(directory, 'skills/pmspec-example/SKILL.md'), '# 新增示例技能\n');
     await write(join(directory, 'skills', toFile), '新版文件\n');
     await write(join(directory, 'skills', toDirectory, 'next.md'), '新版目录内容\n');
+  });
+  const oldPreview = await snapshot('old-preview', async directory => {
+    const delivery = join(directory, 'skills/pmspec-apply/references/delivery.md');
+    await write(delivery, (await readFile(delivery, 'utf8')).replace(' review-pr ', ' merge-pr '));
   });
   // The local checkout is a transfer source. Its uncommitted files are not published.
   await write(join(next.directory, 'skills', skill), '# 本地草稿\n');
@@ -82,6 +88,19 @@ try {
     const installedToDirectory = join(workspace, skillRoot, toDirectory);
     const manifest = join(workspace, `pmspec/.pmspec-install-${host}.json`);
     await write(projectAgent, '项目定制角色\n');
+    const projectHooks = join(workspace, '.codex/hooks.json');
+    const projectConfig = join(workspace, '.codex/config.toml');
+    const optOut = join(workspace, '.git/pmspec-xxie/policy.json');
+    const enabledChoice = join(workspace, '.git/pmspec-xxie/enforced.json');
+    const privateEntry = join(workspace, '.git/pmspec-xxie-entry.mjs');
+    const customXXIE = join(workspace, '.codex/agents/xxie.toml');
+    const customRole = 'name = "xxie"\ndescription = "音序隔离样本"\ndeveloper_instructions = "保留既有试听路径。"\n';
+    if (host === 'codex') {
+      git(workspace, 'init', '--quiet');
+      await write(projectHooks, '{"hooks":{"SessionStart":[]}}\n');
+      await write(projectConfig, '[features]\nhooks = false\n');
+      await write(optOut, '{"repository":"github.com/example/fixture","enabled":false}\n');
+    }
     const planned = update(newScript, workspace, host, previous, '--check');
     assert.equal(planned.status, 0, planned.stderr);
     assert.equal(planned.report.revision, previous.revision);
@@ -94,7 +113,13 @@ try {
     assert.equal(installed.status, 0, installed.stderr);
     const initialManifest = JSON.parse(await readFile(manifest, 'utf8'));
     assert.equal(initialManifest.revision, previous.revision);
+    assert.equal(installed.report.xxieGateProbe, undefined);
+    assert.equal(installed.report.xxieEntrypoint, undefined);
     assert.equal(initialManifest.files[`${skillRoot}/${skill}`], createHash('sha256').update(text).digest('hex'));
+    if (host === 'codex') {
+      await write(customXXIE, customRole);
+      await write(enabledChoice, '{"fixture":"existing activation bytes"}\n');
+    }
 
     await write(installedSkill, '# 项目局部定制\n');
     const blocked = update(installedScript, workspace, host, next);
@@ -123,10 +148,36 @@ try {
     assert.equal(await readFile(installedToDirectory, 'utf8'), '原始文件\n');
     await unlink(projectAddition);
     await chmod(installedSkill, 0o600);
+    if (host === 'codex') {
+      await symlink(installedSkill, privateEntry);
+      const conflict = update(installedScript, workspace, host, next, '--check');
+      assert.equal(conflict.status, 1);
+      assert.ok(conflict.report.conflicts.some(({ path }) => path === privateEntry));
+      await unlink(privateEntry);
+      const preview = update(installedScript, workspace, host, next, '--check');
+      assert.equal(preview.status, 0, preview.stderr);
+      assert.equal(preview.report.xxieEntrypoint, privateEntry);
+      await assert.rejects(access(privateEntry), { code: 'ENOENT' });
+    }
     const upgrade = update(installedScript, workspace, host, next, '--revision', next.revision);
     assert.equal(upgrade.status, 0, upgrade.stderr);
     assert.equal(upgrade.report.previousRevision, previous.revision);
     assert.equal(upgrade.report.revision, next.revision);
+    if (host === 'codex') {
+      assert.match(upgrade.report.xxieGateProbe, /pmspec-xxie\/engine\/xxie-gate\.mjs" probe --workspace \./u);
+      assert.equal(upgrade.report.xxieEntrypoint, privateEntry);
+      assert.deepEqual(await readFile(privateEntry), await readFile(join(workspace, skillRoot, 'pmspec-apply/runtime/xxie-entry.mjs')));
+      assert.ok(upgrade.report.differences.some(change => change.path.endsWith('/xxie-gate-reviewer.mjs')));
+      assert.ok(upgrade.report.preserved.includes('.codex/agents/xxie.toml'));
+      assert.equal(await readFile(customXXIE, 'utf8'), customRole);
+      assert.equal(await readFile(projectHooks, 'utf8'), '{"hooks":{"SessionStart":[]}}\n');
+      assert.equal(await readFile(projectConfig, 'utf8'), '[features]\nhooks = false\n');
+      assert.equal(await readFile(optOut, 'utf8'), '{"repository":"github.com/example/fixture","enabled":false}\n');
+      assert.equal(await readFile(enabledChoice, 'utf8'), '{"fixture":"existing activation bytes"}\n');
+    } else {
+      assert.equal(upgrade.report.xxieGateProbe, undefined);
+      assert.equal(upgrade.report.xxieEntrypoint, undefined);
+    }
     assert.equal(await readFile(installedSkill, 'utf8'), changed);
     assert.equal((await stat(installedSkill)).mode & 0o777, 0o600);
     assert.equal(await readFile(installedToFile, 'utf8'), '新版文件\n');
@@ -140,6 +191,31 @@ try {
     assert.deepEqual(repeated.report.differences, []);
     assert.equal(repeated.report.manifestChanged, false);
 
+    if (host === 'codex') {
+      const receipt = await readFile(manifest);
+      const delivery = join(workspace, skillRoot, 'pmspec-apply/references/delivery.md');
+      const entryDocs = await readFile(delivery);
+      for (const extra of [['--check'], []]) {
+        const blocked = update(installedScript, workspace, host, previous, ...extra);
+        assert.equal(blocked.status, 1);
+        assert.match(blocked.stderr, /已选择启用 XXIE.*完整阶段入口/u);
+        assert.deepEqual(await readFile(manifest), receipt);
+        assert.deepEqual(await readFile(delivery), entryDocs);
+        assert.equal(await readFile(installedSkill, 'utf8'), changed);
+      }
+      const previewDowngrade = update(installedScript, workspace, host, oldPreview);
+      assert.equal(previewDowngrade.status, 1);
+      assert.match(previewDowngrade.stderr, /完整阶段入口/u);
+      assert.deepEqual(await readFile(manifest), receipt);
+      assert.deepEqual(await readFile(delivery), entryDocs);
+      await unlink(enabledChoice);
+      await write(optOut, '{"enabled":true}\n');
+      const legacyOptIn = update(installedScript, workspace, host, previous);
+      assert.equal(legacyOptIn.status, 1);
+      assert.match(legacyOptIn.stderr, /完整阶段入口/u);
+      assert.deepEqual(await readFile(manifest), receipt);
+      await write(optOut, '{"enabled":false}\n');
+    }
     const rolledBack = update(installedScript, workspace, host, previous, '--revision', previous.revision);
     assert.equal(rolledBack.status, 0, rolledBack.stderr);
     assert.equal(await readFile(installedSkill, 'utf8'), text);
@@ -152,6 +228,126 @@ try {
     await assert.rejects(access(dirname(installedExample)), { code: 'ENOENT' });
     assert.deepEqual(JSON.parse(await readFile(manifest, 'utf8')), initialManifest);
   }
+
+  const launcher = 'pmspec-apply/runtime/xxie-entry.mjs';
+  const launcherA = await readFile(join(root, 'skills', launcher), 'utf8');
+  const launcherB = launcherA + '\n// Release B fixture\n';
+  const releaseA = await snapshot('launcher-release-a', async () => {});
+  const releaseB = await snapshot('launcher-release-b', async directory => {
+    await write(join(directory, 'skills', launcher), launcherB);
+    await write(join(directory, 'skills', skill), changed);
+  });
+  const commonCheckout = join(temporary, 'launcher-repository');
+  const launcherWorktree = join(temporary, 'launcher-worktree');
+  await mkdir(commonCheckout);
+  git(commonCheckout, 'init', '--quiet');
+  git(commonCheckout, '-c', 'user.name=PMSpec Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '--quiet', '--allow-empty', '-m', 'product');
+  git(commonCheckout, 'worktree', 'add', '--detach', launcherWorktree);
+  const installA = spawnSync(process.execPath, [
+    join(releaseA.directory, 'skills/pmspec-init/scripts/install.mjs'), '--host', 'codex', '--workspace', launcherWorktree,
+  ], { encoding: 'utf8' });
+  assert.equal(installA.status, 0, installA.stderr);
+  const gitPrivate = join(commonCheckout, '.git');
+  const launcherPath = join(gitPrivate, 'pmspec-xxie-entry.mjs');
+  const privateJournal = join(gitPrivate, '.pmspec-update-codex-xxie.journal');
+  assert.equal(JSON.parse(installA.stdout).xxieEntrypoint, launcherPath);
+  const installedUpdater = join(launcherWorktree, '.agents/skills/pmspec-update/scripts/update.mjs');
+  const regularSkill = join(launcherWorktree, '.agents/skills', skill);
+  const launcherManifest = join(launcherWorktree, 'pmspec/.pmspec-install-codex.json');
+  const beforeManifest = await readFile(launcherManifest);
+  const settings = new Map([
+    [join(gitPrivate, 'pmspec-xxie/enforced.json'), '{"fixture":"previously enabled"}\n'],
+    [join(gitPrivate, 'pmspec-xxie/policy.json'), '{"fixture":"private policy"}\n'],
+    [join(gitPrivate, 'pmspec-xxie/engine/xxie-gate.mjs'), '// Existing trusted engine fixture\n'],
+  ]);
+  for (const [file, content] of settings) await write(file, content);
+  const preservedA = async () => {
+    assert.equal(await readFile(launcherPath, 'utf8'), launcherA);
+    assert.equal(await readFile(regularSkill, 'utf8'), text);
+    assert.deepEqual(await readFile(launcherManifest), beforeManifest);
+    await assert.rejects(access(privateJournal), { code: 'ENOENT' });
+    for (const [file, content] of settings) assert.equal(await readFile(file, 'utf8'), content);
+  };
+  await preservedA();
+  const stagedUpdate = update(installedUpdater, launcherWorktree, 'codex', releaseB, '--check');
+  assert.equal(stagedUpdate.status, 0, stagedUpdate.stderr);
+  assert.ok(stagedUpdate.report.differences.some(({ path, change }) => path === launcherPath && change === 'update'));
+  await preservedA();
+
+  await writeFile(launcherPath, launcherA + '\n// Project edit\n');
+  const modified = update(installedUpdater, launcherWorktree, 'codex', releaseB);
+  assert.equal(modified.status, 1);
+  assert.ok(modified.report.conflicts.some(({ path }) => path === launcherPath));
+  assert.match(await readFile(launcherPath, 'utf8'), /Project edit/u);
+  assert.equal(await readFile(regularSkill, 'utf8'), text);
+  await unlink(launcherPath);
+  await symlink(join(releaseA.directory, 'skills', launcher), launcherPath);
+  const linkedLauncher = update(installedUpdater, launcherWorktree, 'codex', releaseB);
+  assert.equal(linkedLauncher.status, 1);
+  assert.ok(linkedLauncher.report.conflicts.some(({ path }) => path === launcherPath));
+  await unlink(launcherPath);
+  await writeFile(launcherPath, launcherA, { mode: 0o600 });
+
+  const checkoutJournal = join(launcherWorktree, 'pmspec/.pmspec-update-codex.journal');
+  await write(join(checkoutJournal, 'plan.json'), JSON.stringify({
+    schema: 1, host: 'codex', token: '00000000-0000-0000-0000-000000000000',
+    entries: [{ path: 'pmspec-xxie-entry.mjs', before: null, after: { kind: 'file', mode: 0o600, bytes: 'Zml4dHVyZQ==' } }],
+  }));
+  const invalidRecovery = update(installedUpdater, launcherWorktree, 'codex', null, '--recover');
+  assert.equal(invalidRecovery.status, 1);
+  assert.match(invalidRecovery.stderr, /升级记录含非套件文件/u);
+  await rm(checkoutJournal, { recursive: true });
+  await preservedA();
+
+  const failManifest = join(temporary, 'fail-launcher-manifest.cjs');
+  await write(failManifest, `
+    const assert = require('node:assert/strict');
+    const fs = require('node:fs/promises');
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      if (to === ${JSON.stringify(launcherManifest)}) {
+        assert.equal(await fs.readFile(${JSON.stringify(launcherPath)}, 'utf8'), ${JSON.stringify(launcherB)});
+        assert.equal(await fs.readFile(${JSON.stringify(regularSkill)}, 'utf8'), ${JSON.stringify(changed)});
+        if (process.env.PMSPEC_TEST_INTERRUPT_LAUNCHER) process.kill(process.pid, 'SIGTERM');
+        throw new Error('fixture: manifest publication failed after the launcher and ordinary skill changed');
+      }
+      return rename(from, to);
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  const failedUpdate = spawnSync(process.execPath, [
+    '--require', failManifest, ...argsFor(installedUpdater, launcherWorktree, 'codex', releaseB),
+  ], { encoding: 'utf8' });
+  assert.equal(failedUpdate.status, 1);
+  assert.match(failedUpdate.stderr, /fixture: manifest publication failed/u);
+  await preservedA();
+
+  const stoppedUpdate = spawnSync(process.execPath, [
+    '--require', failManifest, ...argsFor(installedUpdater, launcherWorktree, 'codex', releaseB),
+  ], { encoding: 'utf8', env: { ...process.env, PMSPEC_TEST_INTERRUPT_LAUNCHER: '1' } });
+  assert.equal(stoppedUpdate.signal, 'SIGTERM');
+  assert.equal(await readFile(launcherPath, 'utf8'), launcherB);
+  assert.equal(await readFile(regularSkill, 'utf8'), changed);
+  const otherRecovery = update(newScript, commonCheckout, 'codex', null, '--recover');
+  assert.equal(otherRecovery.status, 1);
+  assert.match(otherRecovery.stderr, /另一工作树/u);
+  const ownRecovery = update(newScript, launcherWorktree, 'codex', null, '--recover');
+  assert.equal(ownRecovery.status, 0, ownRecovery.stderr);
+  assert.equal(ownRecovery.report.recovered, true);
+  await preservedA();
+
+  const launchedB = update(installedUpdater, launcherWorktree, 'codex', releaseB);
+  assert.equal(launchedB.status, 0, launchedB.stderr);
+  assert.equal(await readFile(launcherPath, 'utf8'), launcherB);
+  assert.equal(await readFile(regularSkill, 'utf8'), changed);
+  for (const [file, content] of settings) assert.equal(await readFile(file, 'utf8'), content);
+  const settled = update(installedUpdater, launcherWorktree, 'codex', releaseB);
+  assert.equal(settled.status, 0, settled.stderr);
+  assert.deepEqual(settled.report.differences, []);
+  assert.equal(settled.report.manifestChanged, false);
+  await assert.rejects(access(privateJournal), { code: 'ENOENT' });
+  console.info('通过：Git 私有 XXIE 入口换版、手改与符号链接拒绝、整笔回滚、工作树隔离恢复和幂等');
 
   const legacyText = '# 受信的旧提案入口\n';
   const legacyPartial = 'pmspec-review/references/old-rule.md';

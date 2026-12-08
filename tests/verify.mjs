@@ -182,4 +182,7 @@ console.info(update.stdout.trim());
 const workflow = spawnSync(process.execPath, [join(root, 'tests/workflow.mjs')], { encoding: 'utf8' });
 assert.equal(workflow.status, 0, workflow.stderr);
 console.info(workflow.stdout.trim());
+const xxieGates = spawnSync(process.execPath, [join(root, 'tests/xxie-gates.mjs')], { encoding: 'utf8' });
+assert.equal(xxieGates.status, 0, xxieGates.stderr);
+console.info(xxieGates.stdout.trim());
 console.info(`通过：${skillNames.length} 个技能、${linkCount} 个内部链接、脚本语法、3 个自包含 HTML、内嵌一致性与幂等/拒绝错误输入`);
