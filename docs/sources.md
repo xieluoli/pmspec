@@ -7,6 +7,7 @@ PMSpec 重新组织为产品工作流，不是外部技能的调用包装层。�
 | [OpenSpec](https://github.com/Fission-AI/OpenSpec) | 阶段调用方式、change 目录与 proposal 核心章节 | CLI、schema、spec/design/tasks、研发实施与自动归档 |
 | [Superpowers Brainstorming](https://github.com/obra/superpowers) | 理解问题、一次一问、方案取舍、人工批准 | 研发架构流程、writing-plans 依赖与自动提交 |
 | [grill-me](https://github.com/mattpocock/skills/blob/main/docs/productivity/grill-me.md) | 按决策依赖追问、挑战假设 | 外部技能链、问尽全部分支才结束 |
+| [Apple Human Interface Guidelines · Design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles) | 将八项原则转为 [XXIE 设计检查](../skills/pmspec-propose/references/xxie-guide.md#设计原则)和虚构正反例 | 固定平台外观、品牌素材或额外评分项 |
 | 设计规范参考资料 | 设计意图、语义颜色、排版与组件表格、响应式和正反例的组织方法 | 原文整篇复制、品牌配色与素材、外链字体、未核实参数或存在冲突的组件语义 |
 | 用户提供的需求探索与原型制作实践 | 探索与立项分离、原型三段结构、产品旁注、独立审核 | 私有路径、研发产物、强制 macOS、外部 CLI 或主题服务 |
 | 交互画板评审实践 | 用户路径排板、相邻状态、连续体验、按需旁注和单文件母版 | 业务规则、项目素材和固定设备尺寸 |
